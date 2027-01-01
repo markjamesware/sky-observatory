@@ -5,8 +5,9 @@
 #           SAT_JOBS=2: two of the Pi's four cores share the decoding, for the same answer in about half the time. JOBS=1 if the power supply is weak
 #           SAT_OVER=1: also looks across the joins between its 8 second windows
 #           SAT_OLDD=3: a clear cell that could not be read gets a second try with the older search for its drift
-#           SAT_LOOK=8, SAT_BACK=8: a look every 8 seconds that begins with the 8 seconds before it: satellites are known while they are
-#           still there, and none is cut in two. LOOK=0 gives the tracker's own looks of 16 seconds
+#           SAT_LOOK=8, SAT_BACK=4: a look every 8 seconds that begins with the 4 seconds before it: satellites are known while they are
+#           still there, and fewer are cut in two. This suits board firmware v1.7.0, which sends about 49 snapshots per second.
+#           With older firmware, about 28 per second, use BACK=8. LOOK=0 gives the tracker's own looks of 16 seconds
 #   off     puts the tracker's own two files and settings back, restarts
 # A tracker update replaces both files. Run "on" again afterwards: it stops by itself if the files have changed.
 set -euo pipefail
@@ -15,7 +16,7 @@ drop=/etc/systemd/system/space-observatory.service.d/listening.conf
 C=decoders/c6_live_det.c; R=observatory/receiver.py
 C_SUM=87f1fafc2c6775f3626144873d875f0abe0af2ad1ff3bbecf4821db8d48e6492
 R_SUM=499a19fca8495d985e2fd7d9b8619592ff527e9e2dcd6faa0503528c03c60d99
-LO="${LO:-1803}"; GAIN="${GAIN:-68}"; JOBS="${JOBS:-2}"; LOOK="${LOOK:-8}"
+LO="${LO:-1803}"; GAIN="${GAIN:-68}"; JOBS="${JOBS:-2}"; LOOK="${LOOK:-8}"; BACK="${BACK:-4}"; [ "$LOOK" != 0 ] || BACK=0
 
 sum() { sha256sum "$1" | cut -d' ' -f1; }
 restart() { sudo systemctl daemon-reload; sudo systemctl restart space-observatory; }
@@ -39,7 +40,7 @@ on)
     build
     [ -f "$keep/sat_gain" ] || { [ -f "$T/data/sat_gain" ] && cp -p "$T/data/sat_gain" "$keep/sat_gain" || echo 75 > "$keep/sat_gain"; }
     echo "$GAIN" > "$T/data/sat_gain"
-    printf '[Service]\nEnvironment=SAT_GATE=1 SAT_NCAND=10 SIB_MIN=8 SAT_JOBS=%s SAT_OVER=1 SAT_OLDD=3 SAT_LO_MHZ=%s SAT_LOOK=%s SAT_BACK=%s\n' "$JOBS" "$LO" "$LOOK" "$LOOK" | sudo tee "$drop" > /dev/null
+    printf '[Service]\nEnvironment=SAT_GATE=1 SAT_NCAND=10 SIB_MIN=8 SAT_JOBS=%s SAT_OVER=1 SAT_OLDD=3 SAT_LO_MHZ=%s SAT_LOOK=%s SAT_BACK=%s\n' "$JOBS" "$LO" "$LOOK" "$BACK" | sudo tee "$drop" > /dev/null
     restart; echo "On: tuning $LO MHz, gain $GAIN." ;;
 off)
     for f in "$C" "$R"; do [ -f "$keep/$f" ] || { echo "No originals in $keep."; exit 1; }; done

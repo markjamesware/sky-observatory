@@ -21,7 +21,7 @@ Phone masts send in short bursts. The satellite decoder cuts out anything that l
 | A mast on the channel | fills the list | found first, then looked past |
 | Signal needed before a number is tried | 15 | 8 |
 | Decoding | one processor core | two, and two to three times less work, for the same answer sooner |
-| A new look | every 16 seconds | every 8 seconds, each beginning with the 8 seconds before it |
+| A new look | every 16 seconds | every 8 seconds, each beginning with the last seconds of the one before |
 
 It also looks across the joins between the 8 second windows, and searches a second time at the moments a mast hides.
 
@@ -62,6 +62,16 @@ So it should hear more. The gain in numbers read is small in this replay, and it
 Checked: all 25 recordings are heard, also the one that was lost at the shortened length before. 24 quiet recordings give no false finds. With the settings off, the output is identical to the original on four recordings. The project's decoder, receiver and Band 3 checks give the same results as before.
 
 With the overlapping looks switched on, 52 of the project's receiver checks pass and 2 do not. Both take for granted that the first look lasts 16 seconds.
+
+## Board firmware v1.7.0
+
+The board sent 28 snapshots per second with the firmware of v1.2.0 and sends about 49 with that of v1.7.0. Strength and overload of the signal stayed the same.
+
+More snapshots take longer to decode, and looks of 16 seconds filled nearly all the time of two cores. So a look now begins with the 4 seconds before it, not 8 (`BACK=4`). It spans 12 seconds, holds about 590 snapshots where 16 seconds held 457, and is decoded in the same 4.2 seconds.
+
+On the old recordings, with 28 snapshots per second, looks of 12 seconds heard 44 of 52 and looks of 16 seconds 47 of 52 (26 satellites, two starting moments). With older firmware use `BACK=8`. Whether the new firmware hears more satellites here is not known yet.
+
+**Watch the power supply.** The Pi restarted by itself while tests ran next to the decoding, on a 3 A supply that was already dipping.
 
 ## What did not work
 

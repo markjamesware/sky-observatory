@@ -34,7 +34,7 @@ It checks that both files are the v1.7.0 ones and changes nothing if they are no
 
 The tuning (1803 MHz) and gain (68) suit the masts near this station. Yours will differ: `LO=1804 GAIN=60 bash listening/listening.sh on`.
 
-The Pi decodes a new look every 8 seconds. With a weak power supply or a slower computer, `LOOK=0 JOBS=1` in front of the same command gives the tracker's own looks of 16 seconds on one processor core.
+The Pi decodes a new look every 8 seconds. The settings suit board firmware v1.7.0; with an older one put `BACK=8` in front of the command. With a weak power supply or a slower computer, `LOOK=0 JOBS=1` in front of the same command gives the tracker's own looks of 16 seconds on one processor core.
 
 Without its settings in the environment, the patched decoder gives the same output as the original.
 
