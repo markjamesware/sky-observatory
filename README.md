@@ -4,6 +4,8 @@ Additions to [ESP32 Space Observatory](https://github.com/Keven-Crick/esp32-spac
 
 All the hard work is Keven's. What is here are changes that helped one station next to strong phone masts, and some extras around it.
 
+This is a personal hobby project, made for my own use. I am not selling it or making money from it.
+
 **This is not an official part of that project.** It is made for one setup and comes with no promise that it works on yours.
 
 ## A screen for it
