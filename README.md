@@ -12,7 +12,24 @@ This is a personal hobby project, made for my own use. I am not selling it or ma
 
 ![A full-screen dashboard showing a 3D sky dome, the satellites heard, the satellites overhead and drawings of them](docs/dashboard.jpg)
 
-A dashboard we put on the front of Keven's tracker. **The tracker, the decoding and the 3D sky dome are all Keven Crick's work; we only made this interface around it** (the layout, the panels and the satellite drawings). In this picture the times, the chart and the positions in the sky have been changed on purpose, so it does not show where the antenna is. The satellite drawings are illustrations, not photographs.
+A dashboard we put on the front of [Keven Crick's tracker](https://github.com/Keven-Crick/esp32-space-observatory). **Thank you, Keven. The tracker, the decoding and the 3D sky dome are all your work; we only made this interface around it.** Everything in this picture is made-up example data, worked out for a different place, so it does not show where the antenna is. The satellite and moon drawings are illustrations, not photographs.
+
+The code is in [`dashboard`](dashboard). It shows whether the receiver is listening, every satellite it has heard, what is overhead and which country it came from, the health of the Pi, the next high pass, and the sun and moon on the side of the sky where they are.
+
+### Putting it on your Pi
+
+It only reads from the tracker, and changes none of its files (the glow on the space station is added to the copy it serves).
+
+```
+sudo mkdir -p /opt/hadome
+sudo cp dashboard/*.py dashboard/*.js dashboard/dome.html /opt/hadome/
+sudo cp dashboard/dome.service /etc/systemd/system/hadome.service
+sudo systemctl enable --now hadome
+```
+
+Then open `http://PI_ADDRESS:8096/?full`. It has no password and is reachable by anything on your network, and it hands out your site's position so it can place the sun and moon: keep it on a home network you trust and never open it to the internet.
+
+`skydome.js` is the small box we add to a Home Assistant page of our own; you will not need it unless you want to copy the idea.
 
 ## What is here
 
@@ -20,6 +37,7 @@ A dashboard we put on the front of Keven's tracker. **The tracker, the decoding 
 |---|---|
 | `listening` | A patch for v1.7.0 that lets the satellite decoder work next to a strong phone mast |
 | `addons` | Listens to the satellite frequency for 50 minutes of every hour, measures the crystal again once the board is warm, keeps every find for good, and drives a light in Home Assistant |
+| `dashboard` | The full-screen sky dashboard in the picture above |
 | `spot-screen` | Shows the satellite overhead on an old Echo Spot (running LineageOS) over its USB cable |
 
 ## Did it help?
@@ -58,6 +76,6 @@ The time, satellite and direction of your finds can together show where your ant
 
 ## Licence
 
-GPL-3.0-only, the same as the original. `listening/listening.patch` is a change to `decoders/c6_live_det.c` and `observatory/receiver.py`, copyright Keven Crick, changed here on 31 December 2026 and 1 January 2027.
+GPL-3.0-only, the same as the original. `listening/listening.patch` is a change to `decoders/c6_live_det.c` and `observatory/receiver.py`, copyright Keven Crick, changed here on 31 December 2026 and 1 January 2027. `dashboard` uses his tracker's data and 3D sky dome as it serves them; `iss_glow.py` adds to the served copy of his `sky3d.js`.
 
 Written with the help of Claude.

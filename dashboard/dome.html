@@ -1,0 +1,419 @@
+<!-- file: dome.html -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sky Dome</title>
+  <link rel="stylesheet" href="/styles.css">
+  <style>
+    html, body {
+      margin: 0 !important;
+      padding: 0 !important;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #080c14;
+    }
+    #sky3d {
+      position: fixed !important;
+      inset: 150px auto 0 -10% !important;
+      width: 120% !important;
+      height: calc(100% - 150px) !important;
+      min-width: 0 !important;
+      min-height: 0 !important;
+      max-width: none !important;
+      max-height: none !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+      overflow: hidden;
+    }
+    #sky3d, #sky3d canvas {
+      pointer-events: none !important;
+    }
+    #side, #logo, #mid, #chart, #banner, .satbox { display: none; }
+    body.full .satbox { display: flex; flex-direction: column; position: fixed; z-index: 3; bottom: 24px; width: calc(28% - 64px); height: 34%; box-sizing: border-box; border: 1px solid #2fe6ff; border-radius: 8px; background: #000; overflow: hidden; pointer-events: none; color: #e6f6ff; text-align: center; font: 16px/22px 'Segoe UI', sans-serif; }
+    body.full #sat { left: 32px; } body.full #sat2 { right: 32px; }
+    .satbox div { flex: 1; min-height: 0; } .satbox canvas { width: 100%; height: 100%; display: block; }
+    .satbox b { font: bold 24px/28px Consolas, monospace; } .satbox small { color: #8dffc4; font-size: 15px; min-height: 22px; padding-bottom: 6px; }
+    body.full #mid, body.full #chart { position: fixed; z-index: 2; left: 28%; width: 44%; box-sizing: border-box; text-align: center; color: #e6f6ff; font: 20px/30px 'Segoe UI', sans-serif; pointer-events: none; }
+    body.full #mid { display: block; top: 15.5%; }
+    #score { font-size: 24px; white-space: pre-line; } #next { color: #8dffc4; margin-top: 6px; }
+    body.full #chart { display: block; bottom: 20px; padding: 0 30px; font-size: 15px; line-height: 20px; }
+    #bars { margin-top: 10px; display: flex; align-items: flex-end; gap: 3px; height: 110px; border-bottom: 1px solid #2fe6ff; }
+    #bars i { flex: 1; background: #2fe6ff; min-height: 0; }
+    #ends { display: flex; justify-content: space-between; color: #7fa8bd; }
+    body.full #banner.on { display: block; position: fixed; z-index: 4; left: 28%; width: 44%; top: 70%; text-align: center; color: #fff; font: bold 20px/30px 'Segoe UI', sans-serif; background: #0a3d7acc; border: 2px solid #2fe6ff; border-radius: 8px; box-sizing: border-box; padding: 10px; }
+    #banner b { display: block; font: bold 44px/54px Consolas, monospace; }
+    body.full #logo { display: block; position: fixed; z-index: 3; top: 28px; left: 50%; transform: translateX(-50%); width: 28%; max-width: 520px; pointer-events: none; }
+    body.full #heard { width: 28%; height: 100%; font: 18px/30px Consolas, monospace; padding: 24px; }
+    body.full #side { display: block; position: fixed; z-index: 2; right: 0; top: 0; width: 28%; height: 100%; padding: 24px; box-sizing: border-box; color: #e6f6ff; font: 18px/30px Consolas, monospace; }
+    body.full #heard h4, body.full #side h4 { font: bold 16px/26px 'Segoe UI', sans-serif; letter-spacing: 3px; color: #2fe6ff; margin: 18px 0 4px; }
+    body.full #heard header { font-size: 16px; }
+    body.full #clock { font-size: 34px; line-height: 34px; }
+    body.full #sky3d { inset: 0 28% 0 28% !important; width: 44% !important; height: 100% !important; }
+    #health { display: none; } body.full #health { display: block; position: absolute; left: 24px; right: 24px; bottom: calc(34% + 34px); }
+    #health #pi, #health #rx { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; font-size: 14px; line-height: 20px; }
+    body.full #health h4 { margin: 10px 0 2px; font-size: 13px; line-height: 18px; }
+    #health div div { display: flex; justify-content: space-between; white-space: nowrap; }
+    body.full, body.full #heard, body.full #side { background: #000; }
+    #side .bad, #health .bad { color: #ff4d5e; }
+    #heard { position: fixed; z-index: 2; left: 0; right: 0; top: 0; padding: 8px 10px; box-sizing: border-box; color: #e6f6ff; font: 13px/20px Consolas, monospace; pointer-events: none; }
+    #heard h4 { margin: 8px 0 2px; color: #2fe6ff; font: bold 12px/18px 'Segoe UI', sans-serif; letter-spacing: 2px; }
+    #heard header { display: flex; justify-content: space-between; align-items: baseline; color: #2fe6ff; font: bold 12px/22px "Segoe UI", sans-serif; letter-spacing: 2px; margin-bottom: 4px; }
+    #clock { font: bold 22px/22px Consolas, monospace; letter-spacing: 0; color: #e6f6ff; }
+    #list div, #over div { display: flex; justify-content: space-between; white-space: nowrap; }
+    #list span:last-child, #over span:last-child { color: #8dffc4; }
+    body.full #list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; grid-auto-rows: 19px; align-content: start; height: calc(66vh - 290px); overflow: hidden; font-size: 13px; line-height: 19px; }
+    #status { font: bold 32px/36px 'Segoe UI', sans-serif; color: #8dffc4; letter-spacing: 2px; }
+    #status.good { color: #2fe6ff; } #status.bad { color: #ff4d5e; }
+    body.full #over .had span:first-child::before { content: '\2714  '; color: #8dffc4; }
+    body.full #over .had span:first-child { color: #8dffc4; }
+    #over em { font-style: normal; color: #ffd27a; margin-left: 2ch; }
+    body.full #over { font-size: 15px; }
+    #over .station span { color: #ffd27a; text-shadow: 0 0 8px #ffb238; font-weight: bold; }
+    /* one sky behind everything, the panels floating on it */
+    #glow, #moon { display: none; }
+    body.full #sky3d { inset: 0 !important; width: 100% !important; height: 100% !important; }
+    body.full, body.full #heard, body.full #side { background: transparent !important; }
+    body.full #heard, body.full #side, body.full #mid, body.full #chart { text-shadow: 0 0 4px #000, 0 0 10px #000; }
+    body.full .satbox { background: rgba(4, 14, 28, .25); border-color: rgba(47, 230, 255, .45); }
+    body.full #glow { display: block; position: fixed; inset: 0; z-index: 1; pointer-events: none; mix-blend-mode: screen; }
+    body.full #moon { display: block; position: fixed; z-index: 1; left: 0; top: 0; width: 92px; height: 92px; will-change: transform; pointer-events: none; border-radius: 50%; }
+  </style>
+  <script src="/three.min.js"></script>
+  <script src="/sky3d.js"></script>
+  <script src="/satkinds.js"></script>
+  <script src="/sat.js" defer></script>
+</head>
+<body>
+  <div id="heard"><header><span>HEARD</span><span id="clock"></span></header><div id="list"></div><div id="health"><h4>PI HEALTH</h4><div id="pi"></div><h4>RECEIVER</h4><div id="rx"></div></div><div id="overwrap"><h4>OVERHEAD</h4><div id="over"></div></div></div>
+  <div id="side"></div>
+  <div id="mid"><div id="status"></div><div id="score"></div><div id="next"></div></div>
+  <div id="chart">Satellites heard in the last 24 hours (most in one hour: <span id="most">0</span>)<div id="bars"></div><div id="ends"><span>24 hours ago</span><span>now</span></div></div>
+  <div id="banner">JUST HEARD A SATELLITE<b id="who"></b></div>
+  <div id="glow"></div><canvas id="moon" width="256" height="256"></canvas>
+  <section id="sat" class="satbox"><div></div><b></b><small></small></section>
+  <section id="sat2" class="satbox"><div></div><b></b><small></small></section>
+  <img id="logo" src="/logo.png" alt="" onerror="this.remove()">
+  <div id="sky3d" inert></div>
+  <script>
+    let seen = null;
+    (() => {
+      const box = document.getElementById('sky3d');
+      let dome, K, site, N;
+      let loading = false;
+
+      async function get(path) {
+        const response = await fetch(path, {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(4500)
+        });
+        if (!response.ok) throw new Error();
+        return response.json();
+      }
+
+      function sky() {
+        if (!K || !site || !box.clientWidth || !box.clientHeight) return;
+        try {
+          if (!dome) {
+            if (!window.Sky3D?.supported()) return;
+            dome = window.Sky3D.create(box, {
+              mode: 'dome', quality: true,
+              site: { lat: site.lat, lon: site.lon }
+            });
+            dome.setStations(N || []);
+          }
+          overhead();
+          dome.update({
+            up: K.up,
+            epochMs: K.epoch * 1000,
+            nowMs: Date.now(),
+            catalogue: K.craft,
+            skyOff: []
+          });
+        } catch {}
+      }
+
+      // newest to appear first; among those that appeared together, the highest first
+      const since = new Map();
+      // which drawing belongs to which satellite
+      let showing, order = [];
+      function modelOf(c) {
+        const n = c.name.toUpperCase();
+        if (n.startsWith('STARLINK')) return 'starlink';
+        if (c.g === 'iss') return /CSS|TIANHE|TIANGONG|WENTIAN|MENGTIAN/.test(n) ? 'tiangong' : 'iss';
+        if (c.g === 'wx') return /METEOSAT-(9|10|11)\b|MSG|FENGYUN 2/.test(n) ? 'meteosat' : /METEOSAT|MTG|GOES|EWS|ELEKTRO|FENGYUN 4/.test(n) ? 'geoweather' : 'polarweather';
+        if (c.g === 'com') return n.includes('IRIDIUM') ? 'iridium' : n.includes('GLOBALSTAR') ? 'globalstar' : 'ast';
+        return { gps: 'gps', glo: 'glonass', gal: 'galileo', bds: 'beidou', qzs: 'qzss', sxm: 'sxm' }[c.g] || 'polarweather';
+      }
+      // step down the overhead list, one satellite every 12 seconds
+      setInterval(() => { if (full() && order.length) { showing = order[(order.indexOf(showing) + 1) % order.length]; overhead(); } }, 12000);
+      // who launched it
+      function madeIn(c) {
+        const n = c.name.toUpperCase();
+        if (c.g === 'iss') return /CSS|TIANHE|TIANGONG|WENTIAN|MENGTIAN/.test(n) ? 'China' : n.includes('ISS') ? 'International' : '';
+        if (c.g === 'wx') return /METEOSAT|MTG|METOP/.test(n) ? 'Europe' : /GOES|EWS|NOAA/.test(n) ? 'USA' : /ELEKTRO|ARKTIKA|METEOR/.test(n) ? 'Russia' : /FENGYUN/.test(n) ? 'China' : /HIMAWARI/.test(n) ? 'Japan' : '';
+        return n.startsWith('STARLINK') ? 'USA' : { gps: 'USA', glo: 'Russia', gal: 'Europe', bds: 'China', qzs: 'Japan', sxm: 'USA', com: 'USA' }[c.g] || '';
+      }
+      // where the sun really is from here, good to about a degree
+      function sunPlace(lat, lon, when) {
+        const r = Math.PI / 180, d = when / 86400000 - 10957.5, g = (357.529 + .98560028 * d) * r, q = 280.459 + .98564736 * d;
+        const l = (q + 1.915 * Math.sin(g) + .02 * Math.sin(2 * g)) * r, e = 23.439 * r;
+        const dec = Math.asin(Math.sin(e) * Math.sin(l)), ra = Math.atan2(Math.cos(e) * Math.sin(l), Math.cos(l));
+        const h = (280.46061837 + 360.98564736629 * d + lon) * r - ra, p = lat * r;
+        const el = Math.asin(Math.sin(p) * Math.sin(dec) + Math.cos(p) * Math.cos(dec) * Math.cos(h));
+        const az = Math.atan2(-Math.sin(h) * Math.cos(dec), Math.sin(dec) * Math.cos(p) - Math.cos(dec) * Math.sin(p) * Math.cos(h));
+        return { el: el / r, az: (az / r + 360) % 360 };
+      }
+      // a wash of light from the sun's side of the sky, turning as the dome turns
+      let moonAt = null;
+      const wash = () => {
+        window.domeZoom = full() ? .57 : 1;   // pulled back, so the dome sits between the panels
+        if (!full() || !site) return;
+        // add &sun=12:00 to the address to preview the glow at another time today
+        const at = new URLSearchParams(location.search).get('sun'), when = at ? new Date(new Date().toISOString().slice(0, 11) + at + ':00Z').getTime() : Date.now();
+        const sun = sunPlace(site.lat, site.lon, when || Date.now()), turn = (sun.az - (window.domeHeading ?? 0)) * Math.PI / 180;
+        const moon = moonPlace(site.lat, site.lon, when || Date.now()), turned = (moon.az - (window.domeHeading ?? 0)) * Math.PI / 180;
+        const mx = Math.sin(turned), my = -Math.cos(turned), reach = 43 / Math.max(Math.abs(mx), Math.abs(my)), face = document.getElementById('moon');
+        moonFace(moon.age);
+        const tx = 50 + reach * mx, ty = 50 + reach * my;
+        // glide towards the spot, so a redraw that arrives late does not show as a jump
+        moonAt = moonAt ? [moonAt[0] + (tx - moonAt[0]) * .09, moonAt[1] + (ty - moonAt[1]) * .09] : [tx, ty];
+        face.style.transform = `translate3d(calc(${moonAt[0].toFixed(3)}vw - 50%), calc(${moonAt[1].toFixed(3)}vh - 50%), 0)`;
+        face.style.opacity = moon.el > 0 ? 1 : .35;   // faint while it is below the horizon
+        face.style.filter = `drop-shadow(0 0 ${moon.el > 0 ? 10 : 4}px rgba(190,215,255,.45))`;
+        // the light's source sits just beyond the screen edge, on the sun's side; only its spill shows
+        const sx = Math.sin(turn), sy = -Math.cos(turn), k = 58 / Math.max(Math.abs(sx), Math.abs(sy));
+        // preview of the truer look (&style=flare): a small hard sun at the edge, and the satellites lit from that side
+        if (new URLSearchParams(location.search).get('style') === 'flare') {
+          window.sunSide = { x: sx, y: sy };
+          const e = 47 / Math.max(Math.abs(sx), Math.abs(sy)), X = 50 + e * sx, Y = 50 + e * sy, dim = sun.el > 0 ? 1 : .6;
+          const spot = (at, size, colour) => `radial-gradient(circle ${size}px at ${50 + (X - 50) * at}% ${50 + (Y - 50) * at}%, ${colour}, transparent 100%)`;
+          document.getElementById('glow').style.background = [
+            spot(1, 13, `rgba(255,255,255,${dim}) 0, rgba(255,255,255,${dim}) 55%, rgba(255,240,200,${.8 * dim}) 70%`),
+            spot(1, 70, `rgba(255,225,160,${.55 * dim}) 0`),
+            `radial-gradient(ellipse 340px 2px at ${X}% ${Y}%, rgba(255,240,210,${.8 * dim}), transparent 100%)`,
+            `radial-gradient(ellipse 2px 150px at ${X}% ${Y}%, rgba(255,240,210,${.55 * dim}), transparent 100%)`,
+            spot(.45, 26, `rgba(120,200,255,${.13 * dim}) 0, rgba(120,200,255,${.13 * dim}) 80%`),
+            spot(.15, 11, `rgba(255,180,90,${.22 * dim}) 0, rgba(255,180,90,${.22 * dim}) 75%`),
+            spot(-.4, 48, `rgba(150,255,190,${.07 * dim}) 0, rgba(150,255,190,${.11 * dim}) 88%`),
+          ].join(',');
+          return;
+        }
+        const a = sun.el > 0 ? 1 : Math.max(.55, 1 + sun.el / 60);
+        document.getElementById('glow').style.background = `radial-gradient(circle 80vmax at ${50 + k * sx}% ${50 + k * sy}%, rgba(255,226,170,${.85 * a}) 0, rgba(255,165,75,${.55 * a}) 15%, rgba(${sun.el > 0 ? '255,125,55' : '200,80,80'},${.24 * a}) 45%, transparent 100%)`;
+      };
+      // every frame, so the moon glides with the dome
+      (function glide() { wash(); requestAnimationFrame(glide); })();
+      // where the moon really is, and how much of it is lit (good to about a degree)
+      function moonPlace(lat, lon, when) {
+        const r = Math.PI / 180, d = when / 86400000 - 10957.5, T = d / 36525, S = (a, b) => Math.sin((a + b * T) * r);
+        const l = 218.32 + 481267.881 * T + 6.29 * S(134.9, 477198.85) - 1.27 * S(259.2, -413335.38) + .66 * S(235.7, 890534.23) + .21 * S(269.9, 954397.7) - .19 * S(357.5, 35999.05) - .11 * S(186.6, 966404.05);
+        const b = (5.13 * S(93.3, 483202.03) + .28 * S(228.2, 960400.87) - .28 * S(318.3, 6003.18) - .17 * S(217.6, -407332.2)) * r, e = 23.439 * r, L = l * r;
+        const dec = Math.asin(Math.sin(b) * Math.cos(e) + Math.cos(b) * Math.sin(e) * Math.sin(L)), ra = Math.atan2(Math.sin(L) * Math.cos(e) - Math.tan(b) * Math.sin(e), Math.cos(L));
+        const h = (280.46061837 + 360.98564736629 * d + lon) * r - ra, p = lat * r;
+        const el = Math.asin(Math.sin(p) * Math.sin(dec) + Math.cos(p) * Math.cos(dec) * Math.cos(h));
+        const az = Math.atan2(-Math.sin(h) * Math.cos(dec), Math.sin(dec) * Math.cos(p) - Math.cos(dec) * Math.sin(p) * Math.cos(h));
+        const g = (357.529 + .98560028 * d) * r, sunLon = 280.459 + .98564736 * d + 1.915 * Math.sin(g);
+        return { el: el / r, az: (az / r + 360) % 360, age: ((l - sunLon) % 360 + 360) % 360 };   // age: 0 new, 180 full
+      }
+      // the moon drawn as a lit ball: its real seas and bright craters in their places, craters that throw shadows near the edge of night
+      let drawn = null, ground = null;
+      function moonGround(N) {
+        let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, r = Math.PI / 180;
+        const hash = (x, y, z) => { const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return v - Math.floor(v); };
+        const mix = (a, b, t) => a + (b - a) * t, ease = t => t * t * (3 - 2 * t);
+        const noise = (x, y, z) => { const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z), u = ease(x - i), v = ease(y - j), w = ease(z - k);
+          return mix(mix(mix(hash(i, j, k), hash(i + 1, j, k), u), mix(hash(i, j + 1, k), hash(i + 1, j + 1, k), u), v), mix(mix(hash(i, j, k + 1), hash(i + 1, j, k + 1), u), mix(hash(i, j + 1, k + 1), hash(i + 1, j + 1, k + 1), u), v), w); };
+        const fbm = (x, y, z) => .5 * noise(x * 4, y * 4, z * 4) + .25 * noise(x * 9, y * 9, z * 9) + .15 * noise(x * 20, y * 20, z * 20) + .1 * noise(x * 45, y * 45, z * 45);
+        const at = (lat, lon) => [Math.cos(lat * r) * Math.sin(lon * r), Math.sin(lat * r), Math.cos(lat * r) * Math.cos(lon * r)];
+        const seas = [[33,-16,19],[28,18,12],[9,31,14],[17,59,9],[-8,51,12],[-15,35,8],[-21,-17,13],[-24,-39,9],[20,-56,24],[0,-46,16],[56,0,9],[55,-26,9],[13,4,8],[8,-30,12],[-10,-23,9]].map(([a, o, w]) => [...at(a, o), w * r]);
+        const bright = [[-43,-11,3,1],[10,-20,3,.55],[8,-38,2,.35],[24,-47,1.6,.5]].map(([a, o, w, rays]) => [...at(a, o), w * r, rays]);
+        const holes = []; for (let i = 0; i < 520; i++) { const z = rnd() * 2 - 1, t = rnd() * 6.283, q = Math.sqrt(1 - z * z); holes.push([q * Math.cos(t), z, q * Math.sin(t), .012 + Math.pow(rnd(), 5) * .13]); }
+        const out = [];
+        for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
+          const x = (px + .5) / N * 2 - 1, y = 1 - (py + .5) / N * 2, d2 = x * x + y * y;
+          if (d2 >= 1) continue;
+          const z = Math.sqrt(1 - d2), rough = fbm(x, y, z);
+          let shade = .70 + (rough - .5) * .42, nx = x, ny = y, nz = z, sea = 0;
+          for (const [a, b, c, w] of seas) { const far = Math.acos(Math.min(1, x * a + y * b + z * c)) + (fbm(x + 3, y + 5, z + 7) - .5) * .42; if (far < w * 1.15) sea = Math.max(sea, Math.min(1, (w * 1.15 - far) / (w * .35))); }
+          shade *= 1 - .47 * sea;
+          for (const [a, b, c, w] of holes) { const dx = x - a, dy = y - b, dz = z - c, q = dx * dx + dy * dy + dz * dz; if (q > w * w * 1.96) continue;
+            const far = Math.sqrt(q) || 1e-6, u = far / w, slope = (u < 1 ? u * .75 : -(1.4 - u) * .9) * (1 - .6 * sea);
+            nx -= slope * dx / far; ny -= slope * dy / far; nz -= slope * dz / far; if (u > .85 && u < 1.15) shade += .05; }
+          for (const [a, b, c, w, rays] of bright) { const far = Math.acos(Math.min(1, x * a + y * b + z * c)); if (far < w) shade += .28 * (1 - far / w) + .08;
+            else if (far < w * 22) { const ang = Math.atan2(y - b, x - a); shade += rays * .2 * Math.pow(noise(ang * 7, w * 90, 2), 3) * (1 - far / (w * 22)); } }
+          const len = Math.hypot(nx, ny, nz);
+          out.push([px, py, shade, nx / len, ny / len, nz / len, x, z, Math.min(1, (1 - Math.sqrt(d2)) * N / 2)]);
+        }
+        return out;
+      }
+      function moonFace(age) {
+        if (drawn !== null && Math.abs(age - drawn) < 2) return;
+        drawn = age;
+        const N = 256, canvas = document.getElementById('moon'), g = canvas.getContext('2d');
+        canvas.width = canvas.height = N;
+        ground ??= moonGround(N);
+        const img = g.createImageData(N, N), lx = Math.sin(age * Math.PI / 180), lz = -Math.cos(age * Math.PI / 180);
+        for (const [px, py, shade, nx, ny, nz, x, z, edge] of ground) {
+          const sun = Math.max(0, nx * lx + nz * lz), smooth = x * lx + z * lz;
+          // moon dust reflects evenly, so a full moon looks flat and not like a shiny ball
+          const lit = smooth < -.04 ? 0 : Math.min(1.25, 2 * sun / (sun + z + .001)) * Math.min(1, (smooth + .04) * 7);
+          const i = (py * N + px) * 4, v = shade * lit * 250, dusk = shade * 24;
+          img.data[i] = Math.min(255, v * 1.01 + dusk * .7); img.data[i + 1] = Math.min(255, v * .99 + dusk * .85); img.data[i + 2] = Math.min(255, v * .95 + dusk * 1.15); img.data[i + 3] = 255 * edge;
+        }
+        g.putImageData(img, 0, 0);
+      }
+      function overhead() {
+        const place = document.getElementById(full() ? 'side' : 'heard'), wrap = document.getElementById('overwrap');
+        if (wrap.parentNode !== place) place.append(wrap);
+        const names = new Set(K.up.map(c => c.name));
+        for (const n of since.keys()) if (!names.has(n)) since.delete(n);
+        for (const c of K.up) if (!since.has(c.name)) since.set(c.name, Date.now());
+        const link = c => c.name.startsWith("STARLINK");
+        const top = K.up.filter(link).sort((a, b) => since.get(b.name) - since.get(a.name) || b.el - a.el).slice(0, full() ? 5 : 1);
+        // then everything else the Pi can place in the sky, highest first, a few of each kind
+        const seenKind = {}, others = K.up.filter(c => !link(c)).sort((a, b) => b.el - a.el).filter(c => (seenKind[c.g] = (seenKind[c.g] || 0) + 1) <= (full() ? 3 : 1)).slice(0, full() ? 11 : 2);
+        // the Space Station is listed whenever it is up, however low, ahead of the higher ones
+        const station = K.up.find(c => /^ISS\b/i.test(c.name));
+        if (station) { const at = others.indexOf(station); if (at >= 0) others.splice(at, 1); else others.pop(); others.unshift(station); }
+        const kind = c => link(c) ? 'Starlink' : c.g === 'com' ? (c.name.startsWith('IRIDIUM') ? 'Iridium' : c.name.startsWith('GLOBALSTAR') ? 'Globalstar' : 'AST') : K.groups?.find(g => g.id === c.g)?.name || 'Other';
+        const all = [...top, ...others];
+        const pick = all.find(c => c.name === showing) || all[0];
+        showing = pick?.name; order = all.map(c => c.name);
+        if (full()) window.overBox?.heard(pick ? { name: link(pick) ? pick.name : pick.short || pick.name, key: modelOf(pick), note: kind(pick) + ', ' + Math.round(pick.el) + '\u00b0 up' } : null);
+        document.getElementById('over').replaceChildren(...all.map(c => {
+          const row = document.createElement('div'), a = document.createElement('span'), b = document.createElement('span');
+          a.textContent = link(c) ? c.name : (c.short || c.name) + '  \u00b7 ' + kind(c);
+          const land = document.createElement('em'); land.textContent = madeIn(c); a.append(land);
+          b.textContent = Number.isFinite(c.el) ? Math.round(c.el) + '\u00b0 up' : '';
+          row.append(a, b);
+          if (had.has(c.name)) row.className = 'had';
+          if (/^ISS\b/i.test(c.name)) row.className = 'station';
+          if (full() && c.name === showing) row.style.background = '#12406e';
+          return row;
+        }));
+      }
+
+      async function refresh() {
+        if (loading) return;
+        loading = true;
+        try {
+          await Promise.allSettled([
+            get('/api/sky').then(data => { K = data;
+              // flash a satellite the moment it is newly heard, as the main page does
+              const now = new Set(data.up.filter(c => c.heard).map(c => c.name));
+              if (seen && dome) setTimeout(((fresh) => () => fresh.forEach(n => dome.flash(n)))([...now].filter(n => !seen.has(n))), 1200);
+              seen = now; }),
+            site || get('/api/site').then(data => { site = data; }),
+            N || get('/api/stations').then(data => {
+              N = data;
+              dome?.setStations(N);
+            })
+          ]);
+          if (!dome) sky();
+        } finally {
+          loading = false;
+        }
+      }
+
+      new ResizeObserver(() => {
+        try {
+          if (dome) dome.resize();
+          else sky();
+        } catch {}
+      }).observe(box);
+
+      const gb = { timeZone: 'Europe/London' };
+      const tick = () => { document.getElementById('clock').textContent = new Date().toLocaleTimeString('en-GB', gb); };
+      async function heard() {
+        try {
+          const rows = await get('/api/heard');
+          score(rows);
+          window.satBox?.heard(rows[0]);
+          document.getElementById('list').replaceChildren(...(rows.length ? rows.slice(0, full() ? rows.length : 3) : [{ name: 'Nothing heard yet' }]).map(h => {
+            const row = document.createElement('div'), a = document.createElement('span'), b = document.createElement('span');
+            a.textContent = h.name;
+            if (h.at) { const d = new Date(h.at); const day = d.toLocaleDateString('en-GB', { ...gb, day: '2-digit', month: 'short' }), time = d.toLocaleTimeString('en-GB', { ...gb, hour: '2-digit', minute: '2-digit' }), today = d.toLocaleDateString('en-GB', gb) === new Date().toLocaleDateString('en-GB', gb);
+              // full view: two narrow columns, so today shows the time and older catches the date
+              b.textContent = !full() ? day + ' ' + time : today ? time : day; }
+            row.append(a, b);
+            return row;
+          }));
+        } catch {}
+      }
+      // when there are more catches than fit, the list moves down on its own and starts again
+      setInterval(() => { const l = document.getElementById('list'); if (!full()) return; l.scrollTop = l.scrollTop + l.clientHeight >= l.scrollHeight - 2 ? 0 : l.scrollTop + 19; }, 2500);
+      function full() { return document.body.classList.contains('full'); }
+      const fill = (id, rows) => document.getElementById(id).replaceChildren(...rows.map(([n, v, bad]) => {
+        const row = document.createElement('div'), a = document.createElement('span'), b = document.createElement('span');
+        a.textContent = n; b.textContent = v ?? '-'; if (bad) b.className = 'bad';
+        row.append(a, b); return row;
+      }));
+      const clockOf = t => t ? new Date(t).toLocaleTimeString('en-GB', { ...gb, hour: '2-digit', minute: '2-digit' }) : '';
+      const ago = ms => { const m = Math.max(0, Math.round(ms / 60000)); const h = Math.floor(m / 60); return m < 60 ? m + ' minutes ago' : h + (h === 1 ? ' hour ' : ' hours ') + m % 60 + ' minutes ago'; };
+      let newest = null, hide = 0, had = new Set(), lastCatch = 0;
+      function score(rows) {
+        had = new Set(rows.map(r => r.name)); lastCatch = rows.length ? new Date(rows[0].at).getTime() : 0;
+                document.getElementById('score').textContent = 'Satellites really heard: ' + rows.length + (rows.length ? '\nLast one heard about ' + ago(Date.now() - new Date(rows[0].at)) : '');
+        const hours = new Array(24).fill(0);
+        for (const r of rows) { const h = Math.floor((Date.now() - new Date(r.at)) / 3600000); if (h >= 0 && h < 24) hours[23 - h]++; }
+        const most = Math.max(...hours);
+        document.getElementById('most').textContent = most;
+        document.getElementById('bars').replaceChildren(...hours.map(n => { const bar = document.createElement('i'); bar.style.height = (most ? n / most * 100 : 0) + '%'; return bar; }));
+        const key = rows.length ? rows[0].name + rows[0].at : '';
+        if (newest !== null && key && key !== newest) {
+          const banner = document.getElementById('banner');
+          document.getElementById('who').textContent = rows[0].name;
+          banner.classList.add('on'); clearTimeout(hide); hide = setTimeout(() => banner.classList.remove('on'), 60000);
+        }
+        newest = key;
+      }
+      // the next Starlink to pass high up, from the tracks the tracker sends
+      function next() {
+        if (!K || !full()) return;
+        const now = Date.now() / 1000 - K.epoch;
+        const coming = K.up.filter(c => c.name.startsWith('STARLINK') && c.trk?.length).map(c => {
+          const top = c.trk.reduce((a, b) => b[2] > a[2] ? b : a);
+          return { name: c.name, wait: top[0] - now, el: top[2] };
+        }).filter(c => c.wait > 0);
+        const high = coming.filter(c => c.el >= 60).sort((a, b) => a.wait - b.wait)[0] || coming.sort((a, b) => b.el - a.el)[0];
+        document.getElementById('next').textContent = high ? 'Next one high above us: ' + high.name + ' in ' + Math.floor(high.wait / 60) + ' min ' + Math.floor(high.wait % 60) + ' sec, ' + Math.round(high.el) + '\u00b0 up' : 'Waiting for the next one';
+      }
+      setInterval(next, 1000);
+      function status(cls, text) { const e = document.getElementById('status'); e.className = cls; e.textContent = text; }
+      async function health() {
+        if (!full()) return;
+        try {
+          const { pi, rx, bands } = await get('/api/health'), t = pi.throttled, age = (Date.now() - new Date(rx.ts_utc)) / 1000;
+          // 'just heard' uses the banner: catch times are rounded to 10 minutes, too coarse for this
+          if (age > 120 || rx.state !== 'receiving') status('bad', '\u25cf NOT LISTENING');
+          else if (document.getElementById('banner').classList.contains('on')) status('good', '\u25cf JUST HEARD ONE');
+          else status('', '\u25cf LISTENING');
+          fill('pi', [['Temp', pi.temp_c + ' \u00b0C', pi.temp_c >= 75], ['Load', pi.load?.toFixed(2), pi.load > pi.cores],
+            ['Power', t == null ? '-' : t & 1 ? 'LOW' : t & 4 ? 'slowed' : 'OK', t & 5], ['Dips', t == null ? '-' : t & 0x50000 ? 'yes' : 'none', t & 0x50000],
+            ['Up', Math.floor(pi.uptime_s / 3600) + 'h ' + Math.floor(pi.uptime_s % 3600 / 60) + 'm'], ['Memory', (pi.mem_free_mb / 1024).toFixed(1) + ' GB']]);
+          fill('rx', [['State', age > 120 ? 'STOPPED' : rx.state === 'receiving' ? 'on' : rx.state, age > 120], ['Per sec', rx.looks_per_s],
+            ['Board', rx.die_temp_c + ' \u00b0C'], ['Clock', rx.clock_ppm + ' ppm'], ['Mast', rx.cal_tower_mib]]);
+        } catch { status('bad', '\u25cf NO ANSWER FROM THE PI'); }
+      }
+      const toggle = () => parent.postMessage('dome-toggle', '*');
+      addEventListener('dblclick', toggle);
+      addEventListener('keydown', e => { if (e.key === 'Escape' && full()) toggle(); });
+      addEventListener('message', e => { if (e.data === 'dome-full' || e.data === 'dome-small') { document.body.classList.toggle('full', e.data === 'dome-full'); heard(); health(); if (K) overhead(); if (full()) { window.satBox?.show(); window.overBox?.show(); } } });
+      setInterval(health, 5000);
+      // opened on its own (the Satellites dashboard): go straight to the full view
+      if (location.search.startsWith('?full')) addEventListener('load', () => postMessage('dome-full', '*'));
+      tick(); heard();
+      setInterval(tick, 1000);
+      setInterval(heard, 30000);
+      refresh();
+      setInterval(refresh, 5000);
+      setInterval(sky, 1000);
+    })();
+  </script>
+</body>
+</html>

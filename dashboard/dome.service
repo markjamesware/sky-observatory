@@ -1,0 +1,17 @@
+[Unit]
+Description=Sky dome for the Home Assistant page (read only)
+After=space-observatory.service
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/hadome/dome_proxy.py --host 0.0.0.0 --port 8096
+DynamicUser=yes
+SupplementaryGroups=video
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+MemoryMax=64M
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
