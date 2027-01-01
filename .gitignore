@@ -1,0 +1,8 @@
+# never publish: addresses, logs, recordings and finds can show where a station is
+*.env
+*.bin
+*.jsonl
+*.csv
+*.log
+data/
+__pycache__/

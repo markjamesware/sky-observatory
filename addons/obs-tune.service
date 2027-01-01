@@ -1,0 +1,17 @@
+[Unit]
+Description=More satellite listening for the observatory (Ware Technical)
+After=space-observatory.service
+
+[Service]
+# Root only because it restarts the tracker; it can write nowhere but the tracker's data folder.
+ExecStart=/usr/bin/python3 /opt/obsha/obs_tune.py
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/obs/space-observatory/data
+PrivateTmp=yes
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

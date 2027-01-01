@@ -1,0 +1,14 @@
+[Unit]
+Description=Tell Home Assistant when a satellite is heard
+After=network-online.target space-observatory.service
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/obs-ha.env
+ExecStart=/usr/bin/python3 /opt/obsha/obs_ha.py
+DynamicUser=yes
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

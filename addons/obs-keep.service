@@ -1,0 +1,12 @@
+[Unit]
+Description=Keep every decoded satellite for good (Ware Technical)
+
+[Service]
+Type=oneshot
+User=obs
+ExecStart=/usr/bin/python3 /opt/obsha/obs_keep.py /home/obs/space-observatory/data /home/obs/sat-finds
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/home/obs/sat-finds
+PrivateNetwork=yes
+PrivateTmp=yes

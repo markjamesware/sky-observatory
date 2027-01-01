@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep decoded satellites, every hour (Ware Technical)
+
+[Timer]
+OnBootSec=5min
+OnCalendar=hourly
+Persistent=yes
+
+[Install]
+WantedBy=timers.target
