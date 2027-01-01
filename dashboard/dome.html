@@ -346,7 +346,16 @@
         } catch {}
       }
       // when there are more catches than fit, the list moves down on its own and starts again
-      setInterval(() => { const l = document.getElementById('list'); if (!full()) return; l.scrollTop = l.scrollTop + l.clientHeight >= l.scrollHeight - 2 ? 0 : l.scrollTop + 19; }, 2500);
+      // the newest stay in view: wait at the top, step down through the older ones, and jump back when a new one arrives
+      let newest = '', hold = 24;
+      setInterval(() => {
+        const l = document.getElementById('list'), top = l.firstElementChild?.textContent;
+        if (!full()) return;
+        if (top !== newest) { newest = top; l.scrollTop = 0; hold = 24; }
+        else if (hold > 0) hold--;
+        else if (l.scrollTop + l.clientHeight >= l.scrollHeight - 2) { l.scrollTop = 0; hold = 24; }
+        else l.scrollTop += 19;
+      }, 2500);
       function full() { return document.body.classList.contains('full'); }
       const fill = (id, rows) => document.getElementById(id).replaceChildren(...rows.map(([n, v, bad]) => {
         const row = document.createElement('div'), a = document.createElement('span'), b = document.createElement('span');
