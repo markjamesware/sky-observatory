@@ -5,6 +5,7 @@ After=space-observatory.service
 [Service]
 ExecStart=/usr/bin/python3 /opt/hadome/dome_proxy.py --host 0.0.0.0 --port 8096
 DynamicUser=yes
+CacheDirectory=hadome
 SupplementaryGroups=video
 Restart=on-failure
 NoNewPrivileges=yes

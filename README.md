@@ -23,11 +23,14 @@ It only reads from the tracker, and changes none of its files (the glow on the s
 ```
 sudo mkdir -p /opt/hadome
 sudo cp dashboard/*.py dashboard/*.js dashboard/dome.html /opt/hadome/
+sudo cp ~/space-observatory/decoders/sgp4_passes.py /opt/hadome/    # Keven's orbit maths, for the rocket stages
 sudo cp dashboard/dome.service /etc/systemd/system/hadome.service
 sudo systemctl enable --now hadome
 ```
 
 Then open `http://PI_ADDRESS:8096/?full`. It has no password and is reachable by anything on your network, and it hands out your site's position so it can place the sun and moon: keep it on a home network you trust and never open it to the internet.
+
+It also shows old rocket stages passing over (from [CelesTrak](https://celestrak.org)'s brightest objects) and a countdown to the next launch anywhere (from the [Launch Library](https://thespacedevs.com)). The Pi fetches both from the internet and keeps a copy.
 
 `skydome.js` is the small box we add to a Home Assistant page of our own; you will not need it unless you want to copy the idea.
 

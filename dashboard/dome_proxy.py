@@ -2,6 +2,7 @@
 import argparse
 import csv
 import iss_glow
+import rockets
 import os
 import shutil
 import subprocess
@@ -21,6 +22,7 @@ args = parser.parse_args()
 up = urlsplit(args.upstream)
 html = Path(__file__).with_name("dome.html").read_bytes()
 gate = threading.BoundedSemaphore(8)
+place = {}
 SINCE = ""  # show every satellite the tracker has really heard
 logo_file = Path(__file__).with_name("logo.png")  # optional: put your own logo here
 logo = logo_file.read_bytes() if logo_file.exists() else b""
@@ -72,6 +74,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, satjs, "text/javascript; charset=utf-8")
         if path == "/logo.png":
             return self.reply(200, logo, "image/png")
+        if path == "/api/launches":
+            return self.reply(200, json.dumps(rockets.launches()).encode(), "application/json")
         if path not in allowed:
             return self.reply(404)
         target = {"/api/site": "/api/state", "/api/heard": "/api/export/passes.csv", "/api/health": "/api/state"}.get(path, path)
@@ -93,7 +97,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(502)
             mime = resp.getheader("Content-Type", "application/octet-stream")
             if path == "/sky3d.js":
-                body = iss_glow.add(body.decode("utf-8")).encode()
+                body = rockets.paint(iss_glow.add(body.decode("utf-8"))).encode()
+            if path == "/api/sky":
+                try:
+                    if not place:
+                        conn2 = cls(up.hostname, up.port, timeout=5)
+                        conn2.request("GET", up.path.rstrip("/") + "/api/state", headers={"Host": up.netloc, "Sec-Fetch-Site": "same-origin"})
+                        here = json.loads(conn2.getresponse().read())["site"]
+                        conn2.close()
+                        place.update(lat=float(here["lat"]), lon=float(here["lon"]))
+                    sky = json.loads(body)
+                    sky["up"] += rockets.above(place["lat"], place["lon"])
+                    body = json.dumps(sky).encode()
+                except Exception:
+                    pass              # the tracker's own sky is shown whatever happens to the extras
             if path == "/api/site":
                 site = json.loads(body)["site"]
                 body = json.dumps({k: float(site[k]) for k in ("lat", "lon")}).encode()
@@ -122,4 +139,5 @@ class Server(ThreadingHTTPServer):
         pass
 
 if __name__ == "__main__":
+    rockets.start()
     Server((args.host, args.port), Handler).serve_forever()

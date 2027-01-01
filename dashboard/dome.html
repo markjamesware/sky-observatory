@@ -82,6 +82,8 @@
     body.full .satbox { background: rgba(4, 14, 28, .25); border-color: rgba(47, 230, 255, .45); }
     body.full #glow { display: block; position: fixed; inset: 0; z-index: 1; pointer-events: none; mix-blend-mode: screen; }
     body.full #moon { display: block; position: fixed; z-index: 1; left: 0; top: 0; width: 92px; height: 92px; will-change: transform; pointer-events: none; border-radius: 50%; }
+    #launch { display: none; }
+    body.full #launch { display: block; font-size: 17px; line-height: 22px; margin-bottom: 14px; color: #ffb48f; }
   </style>
   <script src="/three.min.js"></script>
   <script src="/sky3d.js"></script>
@@ -92,7 +94,7 @@
   <div id="heard"><header><span>HEARD</span><span id="clock"></span></header><div id="list"></div><div id="health"><h4>PI HEALTH</h4><div id="pi"></div><h4>RECEIVER</h4><div id="rx"></div></div><div id="overwrap"><h4>OVERHEAD</h4><div id="over"></div></div></div>
   <div id="side"></div>
   <div id="mid"><div id="status"></div><div id="score"></div><div id="next"></div></div>
-  <div id="chart">Satellites heard in the last 24 hours (most in one hour: <span id="most">0</span>)<div id="bars"></div><div id="ends"><span>24 hours ago</span><span>now</span></div></div>
+  <div id="chart"><div id="launch"></div>Satellites heard in the last 24 hours (most in one hour: <span id="most">0</span>)<div id="bars"></div><div id="ends"><span>24 hours ago</span><span>now</span></div></div>
   <div id="banner">JUST HEARD A SATELLITE<b id="who"></b></div>
   <div id="glow"></div><canvas id="moon" width="256" height="256"></canvas>
   <section id="sat" class="satbox"><div></div><b></b><small></small></section>
@@ -143,6 +145,7 @@
       let showing, order = [];
       function modelOf(c) {
         const n = c.name.toUpperCase();
+        if (c.g === 'rb') return 'rocket';
         if (n.startsWith('STARLINK')) return 'starlink';
         if (c.g === 'iss') return /CSS|TIANHE|TIANGONG|WENTIAN|MENGTIAN/.test(n) ? 'tiangong' : 'iss';
         if (c.g === 'wx') return /METEOSAT-(9|10|11)\b|MSG|FENGYUN 2/.test(n) ? 'meteosat' : /METEOSAT|MTG|GOES|EWS|ELEKTRO|FENGYUN 4/.test(n) ? 'geoweather' : 'polarweather';
@@ -154,6 +157,7 @@
       // who launched it
       function madeIn(c) {
         const n = c.name.toUpperCase();
+        if (c.g === 'rb') return /^(CZ|LONG MARCH)/.test(n) ? 'China' : /^(SL-|COSMOS)/.test(n) ? 'Russia' : /^(FALCON|ATLAS|DELTA|THOR|TITAN|PEGASUS)/.test(n) ? 'USA' : /^ARIANE/.test(n) ? 'Europe' : /^H-2/.test(n) ? 'Japan' : /^(PSLV|GSLV)/.test(n) ? 'India' : '';
         if (c.g === 'iss') return /CSS|TIANHE|TIANGONG|WENTIAN|MENGTIAN/.test(n) ? 'China' : n.includes('ISS') ? 'International' : '';
         if (c.g === 'wx') return /METEOSAT|MTG|METOP/.test(n) ? 'Europe' : /GOES|EWS|NOAA/.test(n) ? 'USA' : /ELEKTRO|ARKTIKA|METEOR/.test(n) ? 'Russia' : /FENGYUN/.test(n) ? 'China' : /HIMAWARI/.test(n) ? 'Japan' : '';
         return n.startsWith('STARLINK') ? 'USA' : { gps: 'USA', glo: 'Russia', gal: 'Europe', bds: 'China', qzs: 'Japan', sxm: 'USA', com: 'USA' }[c.g] || '';
@@ -267,6 +271,18 @@
         }
         g.putImageData(img, 0, 0);
       }
+      // the next rocket to go up, anywhere
+      let flights = [];
+      const loadFlights = async () => { try { flights = await get('/api/launches'); } catch {} };
+      setTimeout(loadFlights, 3000); setInterval(loadFlights, 600000);
+      setInterval(() => {
+        const f = flights.find(x => new Date(x.net) > Date.now() - 3600000), line = document.getElementById('launch');
+        if (!f) { line.textContent = ''; return; }
+        const s = Math.round((new Date(f.net) - Date.now()) / 1000), exact = f.precision === 'SEC' || f.precision === 'MIN';
+        const when = !exact ? 'about ' + new Date(f.net).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+          : s <= 0 ? 'launching now or just gone' : 'in ' + (s >= 86400 ? Math.floor(s / 86400) + ' d ' + Math.floor(s % 86400 / 3600) + ' h' : s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min' : Math.floor(s / 60) + ' min ' + s % 60 + ' sec');
+        line.textContent = 'Next rocket: ' + f.name.replace(' Block 5', '').replace(' | ', ', ') + ' \u2013 ' + when;
+      }, 1000);
       function overhead() {
         const place = document.getElementById(full() ? 'side' : 'heard'), wrap = document.getElementById('overwrap');
         if (wrap.parentNode !== place) place.append(wrap);
@@ -280,7 +296,9 @@
         // the Space Station is listed whenever it is up, however low, ahead of the higher ones
         const station = K.up.find(c => /^ISS\b/i.test(c.name));
         if (station) { const at = others.indexOf(station); if (at >= 0) others.splice(at, 1); else others.pop(); others.unshift(station); }
-        const kind = c => link(c) ? 'Starlink' : c.g === 'com' ? (c.name.startsWith('IRIDIUM') ? 'Iridium' : c.name.startsWith('GLOBALSTAR') ? 'Globalstar' : 'AST') : K.groups?.find(g => g.id === c.g)?.name || 'Other';
+        // always room for the two highest old rockets
+        for (const r of K.up.filter(c => c.g === 'rb').sort((a, b) => b.el - a.el).slice(0, full() ? 2 : 0)) if (!others.includes(r)) { const i = others.findLastIndex(c => c.g !== 'rb' && !/^ISS\b/i.test(c.name)); if (i >= 0) others.splice(i, 1, r); }
+        const kind = c => c.g === 'rb' ? 'Old rocket' : link(c) ? 'Starlink' : c.g === 'com' ? (c.name.startsWith('IRIDIUM') ? 'Iridium' : c.name.startsWith('GLOBALSTAR') ? 'Globalstar' : 'AST') : K.groups?.find(g => g.id === c.g)?.name || 'Other';
         const all = [...top, ...others];
         const pick = all.find(c => c.name === showing) || all[0];
         showing = pick?.name; order = all.map(c => c.name);

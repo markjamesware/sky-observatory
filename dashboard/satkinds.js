@@ -1579,3 +1579,26 @@
     return root;
   };
 })();
+
+// a spent rocket stage
+(function () {
+  "use strict";
+  const others = window.satKinds;
+  window.satKinds = function (T, key) {
+    if (key !== 'rocket') return others(T, key);
+    const root = new T.Group(), body = new T.Group();
+    const mat = (color, metal, rough) => new T.MeshStandardMaterial({ color, metalness: metal, roughness: rough });
+    const white = mat(0xd9dde2, .35, .5), dark = mat(0x2a2f36, .6, .45), gold = mat(0xc69a4a, .8, .35);
+    const part = (geo, m, x) => { const mesh = new T.Mesh(geo, m); mesh.rotation.z = -Math.PI / 2; mesh.position.x = x; body.add(mesh); return mesh; };
+    part(new T.CylinderGeometry(1.5, 1.5, 7, 48), white, 0);
+    for (const [x, w, m] of [[-3.1, .5, dark], [-.4, .12, dark], [2.3, .7, gold], [3.45, .2, dark]]) part(new T.CylinderGeometry(1.53, 1.53, w, 48), m, x);
+    part(new T.SphereGeometry(1.5, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2), white, 3.5).scale.y = .55;
+    part(new T.CylinderGeometry(.55, .75, .7, 32), dark, -3.85);
+    part(new T.CylinderGeometry(.6, 1.25, 1.9, 40, 1, true), mat(0x454b55, .85, .35), -5).material.side = T.DoubleSide;
+    for (const [y, z] of [[1.55, 0], [-.8, 1.34], [-.8, -1.34]]) { const t = new T.Mesh(new T.BoxGeometry(1.6, .22, .22), gold); t.position.set(-2, y, z); body.add(t); }
+    body.rotation.set(.35, -.5, .42);
+    root.add(body);
+    root.userData.satKind = key;
+    return root;
+  };
+})();
