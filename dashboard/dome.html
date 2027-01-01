@@ -347,11 +347,11 @@
       }
       // when there are more catches than fit, the list moves down on its own and starts again
       // the newest stay in view: wait at the top, step down through the older ones, and jump back when a new one arrives
-      let newest = '', hold = 24;
+      let topRow = '', hold = 24;
       setInterval(() => {
         const l = document.getElementById('list'), top = l.firstElementChild?.textContent;
         if (!full()) return;
-        if (top !== newest) { newest = top; l.scrollTop = 0; hold = 24; }
+        if (top !== topRow) { topRow = top; l.scrollTop = 0; hold = 24; }
         else if (hold > 0) hold--;
         else if (l.scrollTop + l.clientHeight >= l.scrollHeight - 2) { l.scrollTop = 0; hold = 24; }
         else l.scrollTop += 19;
