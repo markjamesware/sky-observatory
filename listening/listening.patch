@@ -1,6 +1,6 @@
 --- a/decoders/c6_live_det.c
 +++ b/decoders/c6_live_det.c
-@@ -7,6 +7,17 @@
+@@ -7,6 +7,20 @@
  #define PROGRAM "c6_live_det"
  #include "ltedec.h"
  #include "snapshots.h"
@@ -8,6 +8,9 @@
 +#include <sys/mman.h>
 +#include <sys/wait.h>
 +#include <unistd.h>
++#ifdef __ARM_NEON
++#include <arm_neon.h>
++#endif
 +static int JOBS = 1;
 +static void *shared(size_t n) { void *p = mmap(NULL, n ? n : 1, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0); if (p == MAP_FAILED) die("memory"); return p; }
 +static int split(void) { fflush(stdout); fflush(stderr); for (int j = 1; j < JOBS; j++) { const pid_t p = fork(); if (p < 0) die("fork"); if (!p) return j; } return 0; }      /* which share is mine: 0 is the caller */
@@ -18,7 +21,46 @@
  static double fmhz = 1992.5; static int lo_mhz;
  #define FC (fmhz * 1e6)
  #define LO (lo_mhz * 1e6)
-@@ -41,16 +52,27 @@
+@@ -23,6 +37,38 @@
+ #ifndef SIB_ID
+ #define SIB_ID 0                 /* added to the cell ID for descrambling */
+ #endif
++/* the transform of snapshots.h without recursion (Stockham): the inner loops run over neighbours, so that the compiler can use the vector unit. Other factors than 2 to 5 go the old way */
++static void fast(const plan *P, const cf *x, cf *y) {
++    static cf buf[2][20000]; const int N = P->n; const float sg = P->sg; int ok = N <= 20000 && P->nf > 1; for (int k = 0; k < P->nf; k++) ok &= P->f[k] <= 5; if (!ok) { fft(P, x, y); return; }
++    const cf *a = x; int s = 1, n = N; for (int k = 0; k < P->nf; k++) { const int r = P->f[k], m = n / r; cf *b = k == P->nf - 1 ? y : buf[k & 1];
++#ifdef __ARM_NEON
++        if (!k && r == 4 && m % 4 == 0) { /* the first step has neighbours only from one butterfly to the next */
++            static struct { int n; float sg; cf *w; } TW[8]; int e = 0; while (e < 7 && TW[e].n && (TW[e].n != N || TW[e].sg != sg)) e++; if (TW[e].n != N || TW[e].sg != sg) { cf *w = realloc(TW[e].w, 2 * m * sizeof(cf)); if (!w) die("memory"); for (int p = 0; p < m; p++) w[p] = P->w[2 * p], w[m + p] = P->w[3 * p]; TW[e].w = w; TW[e].n = N; TW[e].sg = sg; }
++            const float *u = (const float *)x, *w1 = (const float *)P->w, *w2 = (const float *)TW[e].w, *w3 = w2 + 2 * m; float *v = (float *)b; const int M = 2 * m; const float32x4_t g = vdupq_n_f32(sg);
++            for (int p = 0; p < M; p += 8) { const float32x4x2_t A = vld2q_f32(u + p), B = vld2q_f32(u + M + p), C = vld2q_f32(u + 2 * M + p), D = vld2q_f32(u + 3 * M + p), W1 = vld2q_f32(w1 + p), W2 = vld2q_f32(w2 + p), W3 = vld2q_f32(w3 + p);
++                const float32x4_t pr = vaddq_f32(A.val[0], C.val[0]), pi = vaddq_f32(A.val[1], C.val[1]), mr = vsubq_f32(A.val[0], C.val[0]), mi = vsubq_f32(A.val[1], C.val[1]), tr = vaddq_f32(B.val[0], D.val[0]), ti = vaddq_f32(B.val[1], D.val[1]), er = vmulq_f32(g, vsubq_f32(D.val[1], B.val[1])), ei = vmulq_f32(g, vsubq_f32(B.val[0], D.val[0]));
++                float32x4_t R[4] = {vaddq_f32(pr, tr), vaddq_f32(mr, er), vsubq_f32(pr, tr), vsubq_f32(mr, er)}, J[4] = {vaddq_f32(pi, ti), vaddq_f32(mi, ei), vsubq_f32(pi, ti), vsubq_f32(mi, ei)};
++#define TWID(j, W) { const float32x4_t q = vfmsq_f32(vmulq_f32(R[j], W.val[0]), J[j], W.val[1]); J[j] = vfmaq_f32(vmulq_f32(R[j], W.val[1]), J[j], W.val[0]); R[j] = q; }
++                TWID(1, W1) TWID(2, W2) TWID(3, W3)
++#undef TWID
++                const float32x4x2_t r01 = vtrnq_f32(R[0], R[1]), r23 = vtrnq_f32(R[2], R[3]), i01 = vtrnq_f32(J[0], J[1]), i23 = vtrnq_f32(J[2], J[3]); float *o = v + 4 * p;
++#define ROW(h, half, t) { float32x4x2_t z; z.val[0] = vcombine_f32(half(r01.val[t]), half(r23.val[t])); z.val[1] = vcombine_f32(half(i01.val[t]), half(i23.val[t])); vst2q_f32(o + 8 * h, z); }
++                ROW(0, vget_low_f32, 0) ROW(1, vget_low_f32, 1) ROW(2, vget_high_f32, 0) ROW(3, vget_high_f32, 1)
++#undef ROW
++            } a = b; s = 4; n = m; continue; }
++#endif
++        for (int p = 0; p < m; p++) { const cf w1 = P->w[p * s], w2 = r > 2 ? P->w[2 * p * s] : 0, w3 = r > 3 ? P->w[3 * p * s] : 0, w4 = r > 4 ? P->w[4 * p * s] : 0; const float *restrict u = (const float *)(a + s * p); float *restrict v = (float *)(b + s * r * p); const int M = 2 * s * m, T = 2 * s;
++            const float c1 = crealf(w1), d1 = cimagf(w1), c2 = crealf(w2), d2 = cimagf(w2), c3 = crealf(w3), d3 = cimagf(w3), c4 = crealf(w4), d4 = cimagf(w4);
++#define OUT(j, c, d, R, I) { const float R_ = R, I_ = I; v[j * T + q] = R_ * c - I_ * d; v[j * T + q + 1] = R_ * d + I_ * c; }
++            if (r == 4) for (int q = 0; q < T; q += 2) { const float ar = u[q], ai = u[q + 1], br = u[M + q], bi = u[M + q + 1], cr = u[2 * M + q], ci = u[2 * M + q + 1], dr = u[3 * M + q], di = u[3 * M + q + 1], pr = ar + cr, pi = ai + ci, mr = ar - cr, mi = ai - ci, tr = br + dr, ti = bi + di, er = -sg * (bi - di), ei = sg * (br - dr); v[q] = pr + tr; v[q + 1] = pi + ti; OUT(1, c1, d1, mr + er, mi + ei) OUT(2, c2, d2, pr - tr, pi - ti) OUT(3, c3, d3, mr - er, mi - ei) }
++            else if (r == 5) for (int q = 0; q < T; q += 2) { const float C1 = 0.30901699437f, C2 = -0.80901699437f, S1 = sg * 0.95105651630f, S2 = sg * 0.58778525229f, ar = u[q], ai = u[q + 1], b1r = u[M + q], b1i = u[M + q + 1], b2r = u[2 * M + q], b2i = u[2 * M + q + 1], b3r = u[3 * M + q], b3i = u[3 * M + q + 1], b4r = u[4 * M + q], b4i = u[4 * M + q + 1], p1r = b1r + b4r, p1i = b1i + b4i, n1r = b1r - b4r, n1i = b1i - b4i, p2r = b2r + b3r, p2i = b2i + b3i, n2r = b2r - b3r, n2i = b2i - b3i,
++                e1r = ar + C1 * p1r + C2 * p2r, e1i = ai + C1 * p1i + C2 * p2i, e2r = ar + C2 * p1r + C1 * p2r, e2i = ai + C2 * p1i + C1 * p2i, o1r = S1 * n1r + S2 * n2r, o1i = S1 * n1i + S2 * n2i, o2r = S2 * n1r - S1 * n2r, o2i = S2 * n1i - S1 * n2i; v[q] = ar + p1r + p2r; v[q + 1] = ai + p1i + p2i; OUT(1, c1, d1, e1r - o1i, e1i + o1r) OUT(2, c2, d2, e2r - o2i, e2i + o2r) OUT(3, c3, d3, e2r + o2i, e2i - o2r) OUT(4, c4, d4, e1r + o1i, e1i - o1r) }
++            else if (r == 3) for (int q = 0; q < T; q += 2) { const float H = sg * 0.86602540378f, ar = u[q], ai = u[q + 1], br = u[M + q], bi = u[M + q + 1], cr = u[2 * M + q], ci = u[2 * M + q + 1], pr = br + cr, pi = bi + ci, er = ar - 0.5f * pr, ei = ai - 0.5f * pi, or = H * (br - cr), oi = H * (bi - ci); v[q] = ar + pr; v[q + 1] = ai + pi; OUT(1, c1, d1, er - oi, ei + or) OUT(2, c2, d2, er + oi, ei - or) }
++            else for (int q = 0; q < T; q += 2) { const float ar = u[q], ai = u[q + 1], br = u[M + q], bi = u[M + q + 1]; v[q] = ar + br; v[q + 1] = ai + bi; OUT(1, c1, d1, ar - br, ai - bi) }
++#undef OUT
++        } a = b; s *= r; n = m; }
++}
++#define fft fast
+ #define NF 20000                 /* 800 Hz bins */
+ #define NB 9600                  /* 7.68 MS/s baseband */
+ #define FB 7.68e6
+@@ -41,16 +87,27 @@
  static double OFF(int l) { return (l == 0 ? 160 : 2352 + 2192 * (l - 1)) * TS; }
  
  /* the dwell */
@@ -49,7 +91,7 @@
      float p[NS / 64]; blockp(i, p); const int nb = NS / 64; int ng = 0; for (int k = 0; k < nb; k++) { const int bad = p[k] > lim || (k && p[k - 1] > lim) || (k + 1 < nb && p[k + 1] > lim); memset(gate + 64 * k, !bad, 64); } memset(gate + 64 * nb, gate[64 * nb - 1], NS - 64 * nb); cf m = 0; for (int k = 0; k < NS; k++) if (gate[k]) { ng++; m += zz[k]; }
      if (!ng) return 0; m /= ng; for (int k = 0; k < NS; k++) zz[k] = gate[k] ? zz[k] - m : 0; memset(zz + NS, 0, (NF - NS) * sizeof(cf)); fft(P2, zz, X);
      for (int k = 0; k < NF; k += 100) { float v[100]; for (int j = 0; j < 100; j++) { v[j] = crealf(X[k + j]) * crealf(X[k + j]) + cimagf(X[k + j]) * cimagf(X[k + j]); if (pw) pw[k + j] = v[j] / ng; } const float h = 1 / sqrtf(pct(v, 100, 0.5) / (float)M_LN2 + 1e-9f); for (int j = k; j < k + 100; j++) { cf a = X[j] * h; const float r = cabsf(a); X[j] = r > 3.5f ? a * (3.5f / r) : a; } }
-@@ -59,18 +81,20 @@
+@@ -59,25 +116,29 @@
  /* The PSS filter is one carrier spacing wide: from half of that, 7.5 kHz, a false peak next to the right one is the higher one. So there are three filters, tuned to 0 and +-8.4 kHz, for steps of 400 Hz, lo to hi. The outer ones begin where they hear a satellite better than the first one does: without a step close to its place it would get a wrong Doppler and drift in confirm() */
  #define RINGS 3
  static const struct { double hz; int lo, hi; } RING[RINGS] = {{0, -15, 15}, {8400, 11, 26}, {-8400, -26, -11}};
@@ -78,15 +120,28 @@
  }
  
  /* one OFDM symbol at time u after the start of snapshot i, Doppler fi: the 300 carriers, or only the 62 in the middle, which are all that PSS and SSS have */
-@@ -87,18 +111,20 @@
+ typedef struct { int i, ns, l; float xx, u; cf g[300]; } sym;
+ static plan *P5; static sym *Y; static int ny, cy;
+ static double tau_at(double tau, double f, double a, double d) { return tau - (f * d + 0.5 * a * d * d) / fmhz; }
+-static void demod(int i, double u, double fi, cf *g, int all) { static cf b[512], o[512]; const int j = ceil(u * FB - 1e-6); const double w = -2 * M_PI * (res + fi) / FB; cf r = cexp(I * w * j), s = cexp(I * w); for (int k = 0; k < 512; k++) { b[k] = CMPLXF(Z[i][j + k][0], Z[i][j + k][1]) * r; r *= s; } fft(P5, b, o); const double e = -2 * M_PI * 15e3 * (j / FB - u); const float q = 1 / (zs * sqrtf(512)); for (int c = all ? 0 : 119; c < (all ? 300 : 181); c++) { const int k = KC(c); g[c] = o[(k + 512) % 512] * (cf)cexp(I * e * k) * q; } }
++static void demod(int i, double u, double fi, cf *g, int all) { static cf b[512], o[512], R[512]; static double w0 = 1e9; const int j = ceil(u * FB - 1e-6); const double w = -2 * M_PI * (res + fi) / FB; if (w != w0) { double complex r = 1; const double complex s = cexp(I * w); for (int k = 0; k < 512; k++) { R[k] = r; r *= s; } w0 = w; }
++    const cf r0 = cexp(I * fmod(w * j, 2 * M_PI)); const int16_t *z = &Z[i][j][0]; for (int k = 0; k < 512; k++) b[k] = CMPLXF(z[2 * k], z[2 * k + 1]) * (R[k] * r0); fft(P5, b, o); const double e = -2 * M_PI * 15e3 * (j / FB - u); const float q = 1 / (zs * sqrtf(512)); const int c0 = all ? 0 : 119, c1 = all ? 300 : 181; const double complex st = cexp(I * e); double complex ph = cexp(I * e * KC(c0)) * q;
++    for (int c = c0, last = KC(c0); c < c1; c++) { const int k = KC(c); for (; last < k; last++) ph *= st; g[c] = o[(k + 512) % 512] * (cf)ph; } }
+ /* symbols wanted: bit 0 CRS, bit 1 PSS+SSS, bit 2 PBCH, bit 3 all of subframes 1, 5 and 6, bit 4 PSS alone */
+ static void track(const int *sel, int n, double f, double a, double tau, double tr, int want) {
+     ny = 0; for (int e = 0; e < n; e++) { const int i = sel[e]; const double d = x[i] - tr, fi = f + a * d; double s0 = fmod(tau_at(tau, f, a, d) * 1e-6 - t[i], 10e-3); if (s0 > 0) s0 -= 10e-3; if (s0 <= -10e-3) s0 += 10e-3;
+@@ -87,31 +148,36 @@
  /* CRS amplitude per snapshot, normalised so that noise gives a constant mean; returns number of snapshots */
  static cf (*R)[50]; static int cR; static int *ro, nr;                                                             /* carrier products with the conjugate reference */
  static void ref(int id) { crs(id); if (cR < ny) { cR = cy; void *tR = realloc(R, (size_t)cR * sizeof *R); void *to = realloc(ro, (size_t)cR * sizeof(int)); if (!tR || !to) { free(tR ? tR : (void *)R); free(to ? to : (void *)ro); die("memory"); } R = tR; ro = to; } nr = 0; for (int s = 0; s < ny; s++) if (Y[s].l == 0 || Y[s].l == 4) { const int q = Y[s].l == 4; for (int m = 0; m < 50; m++) R[nr][m] = Y[s].g[6 * m + CK[q]] * conjf(CR[Y[s].ns][q][m]); ro[nr++] = s; } }
-+static float GW[MAXF]; static float gw(int i);
- static int amps(double df, double da, double dt, cf *A, int *who) { int n = -1, cnt = 0, last = -1; for (int s = 0; s < nr; s++) { const sym *y = &Y[ro[s]]; const double d = dt - (df * y->xx + 0.5 * da * y->xx * y->xx) / fmhz, f = df + da * y->xx; const int c0 = CK[y->l == 4]; const float st = 2 * M_PI * 15e3 * 1e-6 * d; cf w = cexpf(I * st * KC(c0)), v = cexpf(I * st * 6), a = 0;
-         for (int m = 0; m < 50; m++) { if (m == 25) w = cexpf(I * st * KC(c0 + 150)); a += R[s][m] * w; w *= v; } a *= cexpf(-2 * (float)M_PI * I * (float)(f * (y->u + 33.3e-6)));
+-static int amps(double df, double da, double dt, cf *A, int *who) { int n = -1, cnt = 0, last = -1; for (int s = 0; s < nr; s++) { const sym *y = &Y[ro[s]]; const double d = dt - (df * y->xx + 0.5 * da * y->xx * y->xx) / fmhz, f = df + da * y->xx; const int c0 = CK[y->l == 4]; const float st = 2 * M_PI * 15e3 * 1e-6 * d; cf w = cexpf(I * st * KC(c0)), v = cexpf(I * st * 6), a = 0;
+-        for (int m = 0; m < 50; m++) { if (m == 25) w = cexpf(I * st * KC(c0 + 150)); a += R[s][m] * w; w *= v; } a *= cexpf(-2 * (float)M_PI * I * (float)(f * (y->u + 33.3e-6)));
 -        if (y->i != last) { if (n >= 0) A[n] /= sqrtf(50 * cnt); n++; A[n] = 0; cnt = 0; last = y->i; if (who) who[n] = last; } A[n] += a; cnt++; } if (n >= 0) A[n] /= sqrtf(50 * cnt); return n + 1; }
 -static double pwr(const cf *A, int n) { double s = 0; for (int i = 0; i < n; i++) s += crealf(A[i]) * crealf(A[i]) + cimagf(A[i]) * cimagf(A[i]); return s; }
++static float GW[MAXF]; static float gw(int i);
++static int amps(double df, double da, double dt, cf *A, int *who) { int n = -1, cnt = 0, last = -1; for (int s = 0; s < nr; s++) { const sym *y = &Y[ro[s]]; const double d = dt - (df * y->xx + 0.5 * da * y->xx * y->xx) / fmhz, f = df + da * y->xx; const int c0 = CK[y->l == 4]; const float st = 2 * M_PI * 15e3 * 1e-6 * d; cf v = cexpf(I * st * 6), a = 0;
++        const cf v2 = v * v, v4 = v2 * v2, v8 = v4 * v4, v24 = v8 * v8 * v8; const float vr = crealf(v4), vi = cimagf(v4); for (int h = 0; h < 2; h++) { const cf w = cexpf(I * st * KC(c0 + 150 * h)), w1 = w * v, w2 = w * v2, w3 = w1 * v2; float wr[4] = {crealf(w), crealf(w1), crealf(w2), crealf(w3)}, wi[4] = {cimagf(w), cimagf(w1), cimagf(w2), cimagf(w3)}, sr[4] = {0}, si[4] = {0}; const float *z = (const float *)&R[s][25 * h];
++            for (int m = 0; m < 6; m++) for (int l = 0; l < 4; l++) { const float x = z[8 * m + 2 * l], y = z[8 * m + 2 * l + 1], p = wr[l], q = wi[l]; sr[l] += x * p - y * q; si[l] += x * q + y * p; wr[l] = p * vr - q * vi; wi[l] = p * vi + q * vr; } a += CMPLXF(sr[0] + sr[1] + sr[2] + sr[3], si[0] + si[1] + si[2] + si[3]) + R[s][25 * h + 24] * w * v24; } a *= cexpf(-2 * (float)M_PI * I * (float)(f * (y->u + 33.3e-6)));
 +        if (y->i != last) { if (n >= 0) A[n] /= sqrtf(50 * cnt); n++; A[n] = 0; cnt = 0; last = y->i; GW[n] = gw(last); if (who) who[n] = last; } A[n] += a; cnt++; } if (n >= 0) A[n] /= sqrtf(50 * cnt); return n + 1; }
 +static float GW[MAXF]; static double g1, g2; static float gw(int i) { return GATE && gam ? gam[i] : 1; }
 +static double pwr(const cf *A, int n) { double s = 0; g1 = g2 = 0; for (int i = 0; i < n; i++) g1 += GW[i], g2 += (double)GW[i] * GW[i]; for (int i = 0; i < n; i++) { const float p = crealf(A[i]) * crealf(A[i]) + cimagf(A[i]) * cimagf(A[i]); s += GW[i] * (LIMP > 0 ? p / (1 + p / LIMP) : p); } return s; }
@@ -97,13 +152,32 @@
  
  /* SSS with the channel taken from the PSS: cell ID, half frame, delay of the frame start */
  static double sss_id(const int *sel, int n, int r, double f, double ph, double tc, int *id, double *tau) {
-     double be = -1, bd = 0; for (int k = -4; k <= 4; k++) { double e = 0; track(sel, n, f, 0, ph + 0.125 * k - OFF(6) * 1e6, tc, 16); for (int s = 0; s < ny; s++) if (Y[s].l == 6) { cf h = 0; for (int c = 0; c < 62; c++) h += Y[s].g[119 + c] * conjf(ZC[r][c]); e += crealf(h) * crealf(h) + cimagf(h) * cimagf(h); } if (e > be) be = e, bd = 0.125 * k; }
+-    double be = -1, bd = 0; for (int k = -4; k <= 4; k++) { double e = 0; track(sel, n, f, 0, ph + 0.125 * k - OFF(6) * 1e6, tc, 16); for (int s = 0; s < ny; s++) if (Y[s].l == 6) { cf h = 0; for (int c = 0; c < 62; c++) h += Y[s].g[119 + c] * conjf(ZC[r][c]); e += crealf(h) * crealf(h) + cimagf(h) * cimagf(h); } if (e > be) be = e, bd = 0.125 * k; }
 -    track(sel, n, f, 0, ph + bd - OFF(6) * 1e6, tc, 2); static double Q[2][168]; memset(Q, 0, sizeof Q); double v = 0; for (int s = 0; s + 1 < ny; s++) { if (Y[s].l != 5 || Y[s + 1].l != 6 || Y[s].i != Y[s + 1].i) continue; cf h = 0; for (int c = 0; c < 62; c++) h += Y[s + 1].g[119 + c] * conjf(ZC[r][c]); h /= 62; float w[62]; for (int c = 0; c < 62; c++) w[c] = crealf(conjf(h) * Y[s].g[119 + c]); for (int hf = 0; hf < 2; hf++) for (int a = 0; a < 168; a++) { const float *q = SS[(Y[s].ns == 10) ^ hf][a][r]; float z = 0; for (int c = 0; c < 62; c++) z += q[c] * w[c]; Q[hf][a] += z; } v += (crealf(h) * crealf(h) + cimagf(h) * cimagf(h)) * 31; }
++    /* nine delays within 0.5 us, far less than the cyclic prefix: one transform, and each delay is a phase over its carriers */
++    double be = -1, bd = 0; static cf DP[9][62]; if (!DP[4][0]) for (int k = 0; k < 9; k++) for (int c = 0; c < 62; c++) DP[k][c] = cexp(2 * M_PI * I * 15e3 * 0.125e-6 * (k - 4) * KC(119 + c));
++    { float e[9] = {0}; track(sel, n, f, 0, ph - OFF(6) * 1e6, tc, 16); for (int s = 0; s < ny; s++) if (Y[s].l == 6) { float zr[62], zi[62]; for (int c = 0; c < 62; c++) { const cf z = Y[s].g[119 + c] * conjf(ZC[r][c]); zr[c] = crealf(z); zi[c] = cimagf(z); } for (int k = 0; k < 9; k++) { const float *d = (const float *)DP[k]; float a = 0, b = 0; for (int c = 0; c < 62; c++) a += zr[c] * d[2 * c] - zi[c] * d[2 * c + 1], b += zr[c] * d[2 * c + 1] + zi[c] * d[2 * c]; e[k] += a * a + b * b; } } for (int k = 0; k < 9; k++) if (e[k] > be) be = e[k], bd = 0.125 * (k - 4); }
 +    track(sel, n, f, 0, ph + bd - OFF(6) * 1e6, tc, 2); static double Q[2][168]; memset(Q, 0, sizeof Q); double v = 0; for (int s = 0; s + 1 < ny; s++) { if (Y[s].l != 5 || Y[s + 1].l != 6 || Y[s].i != Y[s + 1].i) continue; cf h = 0; for (int c = 0; c < 62; c++) h += Y[s + 1].g[119 + c] * conjf(ZC[r][c]); h /= 62 * usym(Y[s + 1].i, Y[s + 1].u); float w[62]; for (int c = 0; c < 62; c++) w[c] = crealf(conjf(h) * Y[s].g[119 + c]); for (int hf = 0; hf < 2; hf++) for (int a = 0; a < 168; a++) { const float *q = SS[(Y[s].ns == 10) ^ hf][a][r]; float z = 0; for (int c = 0; c < 62; c++) z += q[c] * w[c]; Q[hf][a] += z; } v += (crealf(h) * crealf(h) + cimagf(h) * cimagf(h)) * 31 * usym(Y[s].i, Y[s].u); }
      int bh = 0, ba = 0; for (int hf = 0; hf < 2; hf++) for (int a = 0; a < 168; a++) if (Q[hf][a] > Q[bh][ba]) bh = hf, ba = a; *id = 3 * ba + r; *tau = fmod(ph + bd - OFF(6) * 1e6 + bh * 5e3 + 1e4, 1e4); return v > 0 ? Q[bh][ba] / sqrt(v) : 0;
  }
  
-@@ -167,22 +193,23 @@
+ /* MIB: all 144 x 1024 messages by correlation. The code is linear, so a codeword's signs are (bandwidth, PHICH, ports) x (frame number). */
+-static float CH[144][120], CS[256][120]; static int RM[1920];
++static float CH[144][120], CS[256][120]; static uint8_t CI[120]; static int RM[1920];
+ static void enc(uint32_t mib, uint16_t mask, float *o) { uint8_t b[40]; uint32_t c = 0; for (int i = 0; i < 24; i++) { b[i] = mib >> (23 - i) & 1; c ^= b[i] << 15; c = c & 0x8000 ? (c << 1 ^ 0x1021) & 0xffff : c << 1 & 0xffff; } c ^= mask; for (int i = 0; i < 16; i++) b[24 + i] = c >> (15 - i) & 1; int s = 0; for (int i = 34; i < 40; i++) s = s >> 1 | b[i] << 5; static const int G[3] = {0133, 0171, 0165}; for (int k = 0; k < 40; k++) { const int r = b[k] << 6 | s; for (int j = 0; j < 3; j++) o[40 * j + k] = 1 - 2 * __builtin_parity(r & G[j]); s = r >> 1; } }
+ static void mibtab(void) {
+     static const uint16_t MK[3] = {0, 0xffff, 0x5555}; int w[120], n = 0; for (int j = 0; j < 3; j++) for (int c = 0; c < 32; c++) for (int r = 0; r < 2; r++) { const int i = 32 * r + PC[c] - 24; if (i >= 0) w[n++] = 40 * j + i; } for (int i = 0; i < 1920; i++) RM[i] = w[i % 120];
+-    for (int h = 0; h < 144; h++) enc((uint32_t)(h / 24) << 21 | (uint32_t)(h / 3 % 8) << 18, MK[h % 3], CH[h]); for (int s = 0; s < 256; s++) enc((uint32_t)s << 10, 0, CS[s]);
++    for (int h = 0; h < 144; h++) enc((uint32_t)(h / 24) << 21 | (uint32_t)(h / 3 % 8) << 18, MK[h % 3], CH[h]); for (int s = 0; s < 256; s++) enc((uint32_t)s << 10, 0, CS[s]); for (int k = 0; k < 120; k++) { CI[k] = 0; for (int b = 0; b < 8; b++) if (CS[1 << b][k] < 0) CI[k] |= 1 << b; }      /* sign of bit k of the codeword of s: the parity of s & CI[k], because the code is linear */
+ }
+ typedef struct { long long n; float q[480]; } pb; static pb *PB; static int npb, cpb; static float *SC;
+ static void mib(int id, double *best, double *runner, int *hb, int *sb) { uint8_t g[1920]; gold(id, 1920, g); memset(SC, 0, 4 * 144 * 1024); double e = 0; long long n0 = PB[0].n; for (int i = 1; i < npb; i++) if (PB[i].n < n0) n0 = PB[i].n;
+-    for (int i = 0; i < npb; i++) { for (int k = 0; k < 480; k++) e += PB[i].q[k] * PB[i].q[k]; const int d = (int)((PB[i].n - n0) % 1024); for (int j = 0; j < 4; j++) { float w[120] = {0}; for (int k = 0; k < 480; k++) w[RM[480 * j + k]] += g[480 * j + k] ? -PB[i].q[k] : PB[i].q[k]; static float W[256][120]; for (int s = 0; s < 256; s++) for (int k = 0; k < 120; k++) W[s][k] = w[k] * CS[s][k]; for (int h = 0; h < 144; h++) for (int s = 0; s < 256; s++) { float a = 0; for (int k = 0; k < 120; k++) a += CH[h][k] * W[s][k]; SC[h * 1024 + ((4 * s + j - d) % 1024 + 1024) % 1024] += a; } } }
++    for (int i = 0; i < npb; i++) { for (int k = 0; k < 480; k++) e += PB[i].q[k] * PB[i].q[k]; const int d = (int)((PB[i].n - n0) % 1024); for (int j = 0; j < 4; j++) { float w[120] = {0}; for (int k = 0; k < 480; k++) w[RM[480 * j + k]] += g[480 * j + k] ? -PB[i].q[k] : PB[i].q[k]; for (int h = 0; h < 144; h++) { float v[256] = {0}; for (int k = 0; k < 120; k++) v[CI[k]] += CH[h][k] * w[k]; for (int L = 1; L < 256; L *= 2) for (int s = 0; s < 256; s += 2 * L) for (int k = s; k < s + L; k++) { const float a = v[k], b = v[k + L]; v[k] = a + b; v[k + L] = a - b; } for (int s = 0; s < 256; s++) SC[h * 1024 + ((4 * s + j - d) % 1024 + 1024) % 1024] += v[s]; } } }
+     int b = 0; for (int i = 1; i < 144 * 1024; i++) if (SC[i] > SC[b]) b = i; float r = -9; for (int i = 0; i < 144 * 1024; i++) if (i != b && SC[i] > r) r = SC[i]; const double se = e > 0 ? sqrt(e) : 1.0; *best = e > 0 ? SC[b] / se : -9; *runner = e > 0 ? r / se : -9; *hb = b / 1024; *sb = b % 1024; }
+ 
+ /* SIB1, SIB2, SIB3 on the PDSCH: 25 resource blocks, one port. First as over the US: control region of 3 symbols, 6 blocks from sib1_rb_start on. If that fails, as its DCI says. TS 36.211 6.3 to 6.8, TS 36.212 5.1 and 5.3 */
+@@ -167,22 +233,23 @@
      if (B.a.tbs) { alloc A = B.a; A.tbs = 256; if (!block(P2, 1, id, A, B.s2) && !block(P2 + 1, 1, id, A, B.s2)) block(P2, 2, id, A, B.s2); A.tbs = 72; block(&P3, 1, id, A, B.s3); } return B; }
  static void hexout(const char *k, const char *v) { if (*v) printf(",\"%s\":\"%s\"", k, v); else printf(",\"%s\":null", k); }
  
@@ -132,7 +206,7 @@
      /* follow it through the dwell piece by piece. Where it is after a pause depends on the drift: search along the curve of all drifts within 60 Hz/s, and correct the drift. In so wide a search noise passes 5 now and then: it must be as clear as a new cell, 8 */
      static struct { double z, f, tau; } pc[64]; memset(pc, 0, sizeof pc); const int np = (int)((x[S - 1] + pl / 2) / pl), c0 = (int)(tc / pl);
      for (int dir = 1; dir >= -1; dir -= 2) { double ff = f, tt = tau, tr = tc, aa = a, gap = 0; for (int k = dir > 0 ? c0 : c0 - 1; k >= 0 && k < np && k < 64; k += dir) { double tm; const int m = piece(k, &tm); const double d = tm - tr; if (fabs(d) - gap > 9 || fabs(d) > PAUSE_MAX) break; if (m < 15) { gap += pl; continue; } const double fp = ff + aa * d, tp = tau_at(tt, ff, aa, d), far = gap > 0 && fabs(d) > 6 ? 2 * fmhz / d : 0; const int wt = far ? lrint(30 * d * d / fmhz / 0.08) : 6; track(s2, m, fp, aa, tp, tm, 1); ref(id); double bz = -9, hf = 0, ht = 0; for (int i = -2; i <= 2; i++) for (int j = -wt; j <= wt; j++) { const double h = 60 * i - far * 0.08 * j, z = zcrs(h, 0, 0.08 * j); if (z > bz) bz = z, hf = h, ht = 0.08 * j; } if (far && bz < 8) bz = 0; pc[k].z = bz; pc[k].f = fp + hf; pc[k].tau = tp + ht; if (bz > 5) ff = fp + (far ? hf : 0.5 * hf), aa -= far * ht / d, tt = tp + ht, tr = tm, gap = 0; } }
-@@ -198,7 +225,7 @@
+@@ -198,7 +265,7 @@
                      if (y->l >= 10) { const int l = y->l - 10; int o = pos[l]; for (int i = 0; i < 72; i++) { if (l < 2 && i % 3 == id % 3) continue; const cf d = y->g[114 + i] * conjf(hs) / (float)S0; q480[o++] = crealf(d); q480[o++] = cimagf(d); } any = 1; const double dx = x[y->i] - tm; N = llrint((t[y->i] + y->u - 5e-4 - OFF(l) - tau_at(pt, pf, a, dx) * 1e-6) / 0.01); } }
                  if (any) { if (npb == cpb) { cpb = cpb ? 2 * cpb : 64; PB = realloc(PB, cpb * sizeof *PB); if (!PB) die("memory"); } PB[npb].n = N; memcpy(PB[npb++].q, q480, sizeof q480); } }
              s = e; } }
@@ -141,7 +215,7 @@
      if (!(best >= 8 && best > 1.4 * fmax(run, ctl) && rank == 1)) return;
      /* on and off times: the interval with the largest summed excess */
      static double cs[MAXF + 1]; static int id2[MAXF]; int m = 0; cs[0] = 0; for (int i = 0; i < S; i++) if (amp[i] > -1) { id2[m] = i; cs[m + 1] = cs[m] + amp[i]; m++; } double bg = -9; int bi = 0, bj = m; for (int i = 0; i < m; i += 2) for (int j = i + 12; j <= m; j += 2) { const double q = (cs[j] - cs[i]) / sqrt(j - i); if (q > bg) bg = q, bi = i, bj = j; } if (m - bj < 2) bj = m;
-@@ -209,19 +236,28 @@
+@@ -209,19 +276,32 @@
      printf("%s{\"pci\":%d,\"crs_z\":%.1f,\"crs_other_ids\":%.1f,\"pss_sigma\":%.1f,\"sss_sigma\":%.1f,\"sss_rank\":%d,\"mib_sigma\":%.1f,\"mib_runner\":%.1f,\"mib_wrong_id\":%.1f,\"rb\":%d,\"ports\":%d,\"frame_number\":%d,\"doppler_hz\":%.0f,\"drift_hz_s\":%.0f,\"delay_us\":%.2f,\"utc_of_frame\":%.3f,\"utc_of_doppler\":%.3f,\"on\":%s,\"off\":%s,\"pbch\":%d", nout ? "," : "", id, zfit, null, pn[nid2] / sqrt(pd), sg, rank, best, run, ctl, RB[hb / 24], PORTS[hb % 3], sb, dop, a, tau, tn, h0 + tc, on, off, npb); if (B.a.tbs) printf(",\"sib1_hex\":\"%s\",\"sib1_rb_start\":%d,\"sib1_tbs\":%d,\"dci_1a_confirmed\":%s", B.s1, B.a.start, B.a.tbs, B.dci ? "true" : "false"); else printf(",\"sib1_hex\":null,\"sib1_rb_start\":null,\"sib1_tbs\":null,\"dci_1a_confirmed\":false"); hexout("sib2_hex", B.s2); hexout("sib3_hex", B.s3); printf("}"); nout++;
  }
  int main(int c, char **v) {
@@ -150,7 +224,7 @@
 -    static float s[BP], q[BP]; static int cnt[BP]; int *sel = xa(4 * S), nc = 0; static cand C[108 * MAXF / 40];     /* 54 from every window with at least 40 snapshots, and no snapshot is in more than 2 */
 +    if (c < 2) die("usage: c6_live_det CAPTURE [ppm [MHz]]"); if (c > 2) ppm = atof(v[2]); if (c > 3) fmhz = atof(v[3]); if (!(fmhz > 1700 && fmhz < 3000)) die("MHz: 1700 to 3000"); syncseq(ZC, SS); mibtab(); SC = xa(4 * 144 * 1024); P5 = mk(512, -1); if (getenv("SAT_JOBS")) { const int j = atoi(getenv("SAT_JOBS")); JOBS = j < 1 ? 1 : j > 8 ? 8 : j; } load(v[1]); prep(); { float *d = xa(4 * S); for (int i = 0; i < S; i++) d[i] = host[i] - host[0] - x[i]; h0 = host[0] + pct(d, S, 0.02) - 0.045; for (int i = 1; i < S; i++) d[i - 1] = x[i] - x[i - 1]; const double dt = pct(d, S - 1, 0.5); if (dt > 1 / 12.0) slow(dt); free(d); } /* 45 ms: typical USB delay between the snapshot and the host clock */
 +    if (GATE) { float *c = xa(4 * S); memcpy(c, gam, 4 * S); const float md = pct(c, S, 0.5); free(c); for (int i = 0; i < S; i++) { gam[i] /= md; gam[i] = gam[i] > 8 ? 8 : gam[i]; } } const int over = getenv("SAT_OVER") && atoi(getenv("SAT_OVER")); int nu = 0; for (int i = 0; i < S; i++) nu += ok[i] >= OKMIN; const double span = x[S - 1]; const double len = span / fmax(1, lrint(span / win)) + 1e-6; printf("{\"snapshots\":%d,\"usable\":%d,\"span_s\":%.2f,\"carrier_db\":%.3f,\"blanked_bins\":%d,\"ppm\":%.3f,\"esp_us0\":%.6f,\"utc0\":%.3f,\"cells\":[", S, nu, span, carrier, blanked, ppm, us[0], h0);
-+    static float s[BP], q[BP]; static float cnt[BP], cn2[BP], cg[BP], cg2[BP]; float (*UU)[LP] = UB ? xa((size_t)S * sizeof *UU) : NULL; if (UU) for (int i = 0; i < S; i++) for (int j = 0; j < LP; j++) UU[i][j] = usym(i, j / 2.048e6); int *sel = xa(4 * S), nc = 0; enum { MASK = 164, CMAX = 200 * MAXF / 40 }; static cand C[CMAX];     /* 54 from every window with at least 40 snapshots, and no snapshot is in more than 2 */
++    static float s[BP], q[BP]; static float (*KW)[4][BP]; static int KN[53], (*KJ)[MAXF]; int wno = 0; KW = xa(53 * sizeof *KW); KJ = xa(53 * sizeof *KJ); float (*UU)[LP] = UB ? xa((size_t)S * sizeof *UU) : NULL; if (UU) for (int i = 0; i < S; i++) for (int j = 0; j < LP; j++) UU[i][j] = usym(i, j / 2.048e6); int *sel = xa(4 * S), nc = 0; enum { MASK = 164, CMAX = 200 * MAXF / 40 }; static cand C[CMAX];     /* 54 from every window with at least 40 snapshots, and no snapshot is in more than 2 */
      /* a window begins with a snapshot, never in a pause: in the rest that a pause would leave of it, the drift cannot be told. If windows overlap, the best candidates of all of them come first: the window in which a cell is found says its drift, and in an earlier one the cell may only just have come up */
 -    for (int at = 0; at < S;) { const double from = x[at]; const int n = within(from, from + len, sel); if (from + len > x[S - 1]) at = S; else while (x[at] < from + len / lap) at++;
 -        const double tc = n ? (x[sel[0]] + x[sel[n - 1]]) / 2 : 0; for (int r = 0; r < 3 && n >= 40; r++) for (int ring = 0, k0c = nc; ring < RINGS; ring++) { double m = 0, vv = 0; for (int e = 0; e < n; e++) { const uint16_t *p = PW[ring][r] + (size_t)sel[e] * LP; for (int j = 0; j < LP; j++) m += p[j], vv += (double)p[j] * p[j]; } m /= (double)n * LP; const double var = vv / ((double)n * LP) - m * m; if (var <= 0) continue; const float sd = sqrt(var); cand L[31 * 8]; int nl = 0;
@@ -158,11 +232,15 @@
 -                for (int j = 0; j < BP; j++) q[j] = cnt[j] ? (s[j] - (float)m * cnt[j]) / (sd * sqrtf(cnt[j])) : -9; for (int k = 0; k < 8; k++) { int b = 0; for (int j = 1; j < BP; j++) if (q[j] > q[b]) b = j; if (q[b] < 5.5f) break; L[nl++] = (cand){q[b], f, b * 5e3 / BP, from, tc, r}; for (int j = -9; j <= 9; j++) q[(b + j + BP) % BP] = -9; } }
 +    /* SAT_OVER: after all windows, a second round over their joins, by the clock also where there is a pause. Not mixed: a window that holds only half of a beam would be first now and then, with the wrong drift */
 +    for (int join = 0; join < (over && lap == 1 && span > 1.5 * len ? 2 : 1); join++) for (int at = 0; at < S;) { const double from = join ? (at + 0.5) * len : x[at]; if (join && from + len > x[S - 1] + 0.1) break; const int n = within(from, from + len, sel); if (join) at++; else if (from + len > x[S - 1]) at = S; else while (x[at] < from + len / lap) at++;
-+        const double tc = join ? from + len / 2 : n ? (x[sel[0]] + x[sel[n - 1]]) / 2 : 0; const int nc0 = nc; double mz = 0, mph = 0;
++        const double tc = join ? from + len / 2 : n ? (x[sel[0]] + x[sel[n - 1]]) / 2 : 0; const int nc0 = nc; double mz = 0, mph = 0; wno++;
 +        /* a mast on the frequency is found first, and then looked past: its echoes would fill the list */
 +        for (int pass = 0; pass < (GATE ? 2 : 1); pass++) { if (pass) { for (int k = nc0; k < nc; k++) if (!C[k].b && C[k].z > mz) mz = C[k].z, mph = C[k].ph; if (mz < 40) break; int o = nc0; for (int k = nc0; k < nc; k++) if (!C[k].b && C[k].z >= mz) C[o++] = C[k]; nc = o; }
 +        for (int r = 0; r < 3 && n >= 40; r++) for (int ring = 0, k0c = nc; ring < RINGS; ring++) { const int base = GATE ? (ring ? ring + 2 : 0) : ring, lo = GATE ? GR[ring][0] : RING[ring].lo, hi = GATE ? GR[ring][1] : RING[ring].hi; const int near = UU && !ring; double m = 0, vv = 0; for (int e = 0; e < n; e++) { const uint16_t *p = PW[base][r] + (size_t)sel[e] * LP; for (int j = 0; j < LP; j++) m += p[j], vv += (double)p[j] * p[j]; } m /= (double)n * LP; const double var = vv / ((double)n * LP) - m * m; if (var <= 0) continue; const float sd = sqrt(var); static cand L[31 * 8], L2[31 * 8]; int nl = 0, nl2 = 0;
-+            for (int fi = lo; fi <= hi; fi++) { const double f = 400 * fi; memset(s, 0, sizeof s); memset(cnt, 0, sizeof cnt); memset(cn2, 0, sizeof cn2); if (near) memset(cg, 0, sizeof cg), memset(cg2, 0, sizeof cg2); for (int e = 0; e < n; e++) { const int i = sel[e]; const uint16_t *p = PW[GATE ? fil(f) : ring][r] + (size_t)i * LP; double ph = fmod(t[i] + f / FC * (x[i] - tc), 5e-3); if (ph < 0) ph += 5e-3; int j0 = (int)llround(ph / 5e-3 * BP) % BP; if (j0 < 0) j0 += BP; const int a = BP - j0 < LP ? BP - j0 : LP; const float G = gw(i), G2 = G * G; for (int j = 0; j < a; j++) { s[j0 + j] += G * p[j]; cnt[j0 + j] += G; cn2[j0 + j] += G2; } for (int j = a; j < LP; j++) { s[j - a] += G * p[j]; cnt[j - a] += G; cn2[j - a] += G2; } if (near) { const float *U = UU[i]; for (int j = 0; j < a; j++) { const float g = G * U[j]; cg[j0 + j] += g; cg2[j0 + j] += g * g; } for (int j = a; j < LP; j++) { const float g = G * U[j]; cg[j - a] += g; cg2[j - a] += g * g; } } }
++            for (int fi = lo; fi <= hi; fi++) { const double f = 400 * fi; memset(s, 0, sizeof s); const int fk = fi + 26, fresh = KN[fk] != wno; if (fresh) { KN[fk] = wno; float (*K)[BP] = KW[fk]; static double d1[BP + 1], d2[BP + 1]; memset(d1, 0, sizeof d1); memset(d2, 0, sizeof d2); double c1 = 0, c2 = 0; if (near) memset(K[2], 0, sizeof K[2]), memset(K[3], 0, sizeof K[3]);
++                    for (int e = 0; e < n; e++) { const int i = sel[e]; double ph = fmod(t[i] + f / FC * (x[i] - tc), 5e-3); if (ph < 0) ph += 5e-3; int j0 = (int)llround(ph / 5e-3 * BP) % BP; if (j0 < 0) j0 += BP; KJ[fk][e] = j0; const int a = BP - j0 < LP ? BP - j0 : LP; const float G = gw(i), G2 = G * G; d1[j0] += G; d1[j0 + a] -= G; d2[j0] += G2; d2[j0 + a] -= G2; if (a < LP) d1[0] += G, d1[LP - a] -= G, d2[0] += G2, d2[LP - a] -= G2;
++                        if (near) { const float *restrict U = UU[i]; float *restrict g1 = K[2], *restrict g2 = K[3]; for (int j = 0; j < a; j++) { const float g = G * U[j]; g1[j0 + j] += g; g2[j0 + j] += g * g; } for (int j = a; j < LP; j++) { const float g = G * U[j]; g1[j - a] += g; g2[j - a] += g * g; } } }
++                    int first = 1; (void)first; for (int j = 0; j < BP; j++) { c1 += d1[j]; c2 += d2[j]; K[0][j] = c1 > 1e-6 ? c1 : 0; K[1][j] = c1 > 1e-6 ? c2 : 0; } }
++                const float *cnt = KW[fk][0], *cn2 = KW[fk][1], *cg = KW[fk][2], *cg2 = KW[fk][3]; for (int e = 0; e < n; e++) { const int i = sel[e], j0 = KJ[fk][e]; const uint16_t *restrict p = PW[GATE ? fil(f) : ring][r] + (size_t)i * LP; const int a = BP - j0 < LP ? BP - j0 : LP; const float G = gw(i); float *restrict S1 = s; for (int j = 0; j < a; j++) S1[j0 + j] += G * p[j]; for (int j = a; j < LP; j++) S1[j - a] += G * p[j]; }
 +                for (int j = 0; j < BP; j++) q[j] = cnt[j] > 0 ? (s[j] - (float)m * cnt[j]) / (sd * sqrtf(cn2[j])) : -9; if (GATE && mz > 0) for (int j = -MASK; j <= MASK; j++) q[((int)(mph / 5e3 * BP) + j + 2 * BP) % BP] = -9; for (int k = 0; k < 8; k++) { int b = 0; for (int j = 1; j < BP; j++) if (q[j] > q[b]) b = j; if (q[b] < 5.5f) break; L[nl++] = (cand){q[b], f, b * 5e3 / BP, from, tc, r, 0}; for (int j = -9; j <= 9; j++) q[(b + j + BP) % BP] = -9; }
 +                if (near) { /* where a mast is loud in every frame the weights are low, and above a satellite looks like silence: look there once more, each moment against its own noise, scale by medians */
 +                    static float h[BP]; int nh = 0; for (int j = 0; j < BP; j++) if (cnt[j] > 0 && cg[j] < 0.6f * cnt[j]) h[nh++] = s[j] / cg[j]; if (nh < 200) continue; const float mf = pct(h, nh, 0.5); nh = 0; for (int j = 0; j < BP; j++) if (cnt[j] > 0 && cg[j] < 0.6f * cnt[j]) h[nh++] = fabsf(s[j] - mf * cg[j]) / sqrtf(cg2[j]); const float sf = 1.4826f * pct(h, nh, 0.5) + 1e-9f;
@@ -181,10 +259,16 @@
  }
 --- a/observatory/receiver.py
 +++ b/observatory/receiver.py
-@@ -286,10 +286,15 @@
+@@ -286,13 +286,32 @@
      except OSError: pass                                                  # Windows, while another program looks at it
  
  
++def seconds(name):
++    """Ware Technical: SAT_LOOK, how long a look is, and SAT_BACK, how much of the one before it begins with. Not set: as ever"""
++    try: return max(0.0, min(16.0, float(os.environ.get(name) or 0)))
++    except ValueError: return 0.0
++
++
 +def sat_lo(mhz):
 +    """Ware Technical: where the board is tuned for satellites. SAT_LO_MHZ in the environment: away from a strong mast whose image would fall onto them"""
 +    lo = int(os.environ.get("SAT_LO_MHZ") or 0); return lo if 0 < abs(lo - mhz) < 6 else math.floor(mhz + 4.5)
@@ -194,11 +278,31 @@
      """a look at one satellite frequency. Board.burst() writes into it, and the snapshots stay in memory until it is decoded. at: the start of each in cycles; t: for how many seconds there were some, without the pauses;
      end: when the last one came; aims, cell, hits: how often it was continued on the SIB1 of a cell, of which one, and how many of these snapshots hold all of it; first: the cells that it had before that"""
 -    def __init__(s, mhz): s.mhz, s.lo, s.tape, s.at, s.t, s.t0, s.end, s.aims, s.cell, s.hits, s.first = mhz, math.floor(mhz + 4.5), bytearray(), [], 0.0, None, 0.0, 0, None, None, []
-+    def __init__(s, mhz): s.mhz, s.lo, s.tape, s.at, s.t, s.t0, s.end, s.aims, s.cell, s.hits, s.first = mhz, sat_lo(mhz), bytearray(), [], 0.0, None, 0.0, 0, None, None, []
++    def __init__(s, mhz): s.mhz, s.lo, s.tape, s.at, s.t, s.t0, s.end, s.aims, s.cell, s.hits, s.first = mhz, sat_lo(mhz), bytearray(), [], 0.0, None, 0.0, 0, None, None, []; s.kept, s.old = 0, None
      def write(s, b):
          c = HDR.unpack_from(b, 13)[2]; d = (c - s.at[-1]) / 160e6 if s.at else 0.0; s.t += d if 0 < d < 1 else 0.0; s.at.append(c); s.tape += b; s.t0, s.end = s.t0 or time.time(), time.monotonic()
  
-@@ -340,6 +345,11 @@
++    def carry(s, before, seconds):
++        """Ware Technical: begins with the last seconds of the look before. So a short look still gives the decoder enough, and a beam across the join of two looks is whole in one of them"""
++        if not before or not before.at or before.mhz != s.mhz or before.lo != s.lo or time.monotonic() - before.end > 1.5: return
++        k, o = len(before.at), 0
++        while k and (before.at[-1] - before.at[k - 1]) / 160e6 < seconds: k -= 1
++        for _ in range(k): o += 5 + struct.unpack_from("<I", before.tape, o + 1)[0]
++        s.tape += before.tape[o:]; s.at += before.at[k:]; s.kept = len(s.at); s.old = before.end
++
+     def merged(s, cells):
+         """cells: those of the longer recording, with what only the shorter one had: a beam may have ended meanwhile"""
+         by = {c["pci"]: c for c in cells}
+@@ -312,7 +331,7 @@
+         s.freqs = freqs or [s.mhz]
+         s.lo = math.floor(s.mhz + 4.5); s.cfg, s.emit, s.orders, s.stop = cfg, emit, orders or Orders(s.region, s.mhz, skip_set(cfg)), stop or threading.Event(); s.dir = pathlib.Path(cfg["DATA_DIR"]); s.dir.mkdir(mode=0o700, parents=True, exist_ok=True); s.k, s.round_no, s.looks = 0, 0, 1; s.homes, s.named, s.padded, s.surveys = [], {}, {}, 0      # k counts dwells (one per frequency), round_no counts rounds: rotation must key on the latter, or the start frequency never moves
+         f = s.dir / "clock.json"; s.ppm, s.clock = None, "not measured"; s.source, s.cal_t, s.cal_temp, s.cal_mib = "uncalibrated", None, None, None; s.towers, s.asked, s.turn, s.blank = [], -math.inf, 0, 0; s.pulse, s.module, s.second = None, False, 0; s.aim, s.said = None, (None, [])      # aim: what the page aims at (aim.py), if there is a page
+-        s.pool, s.job, s.last, s.tried, s.heard_t = concurrent.futures.ThreadPoolExecutor(1), None, None, {}, -math.inf; s.steps, s.pin, s.later = iter(()), "auto", 0.0      # last: the look that is being decoded; tried: when a cell was named or aimed at in vain; steps: survey(), as far as it has come; later: when its next step may come
++        s.pool, s.job, s.last, s.tried, s.heard_t = concurrent.futures.ThreadPoolExecutor(1), None, None, {}, -math.inf; s.told = set(); s.steps, s.pin, s.later = iter(()), "auto", 0.0      # last: the look that is being decoded; tried: when a cell was named or aimed at in vain; steps: survey(), as far as it has come; later: when its next step may come
+         if cfg["CLOCK_PPM"] != "": s.ppm, s.clock, s.source = float(cfg["CLOCK_PPM"]), "set by CLOCK_PPM", "manual"
+         elif f.exists():
+             try:
+@@ -340,6 +359,11 @@
          s.b.antenna(s.cfg["ANTENNA"])
          for c in ("BANDWIDTH %d" % bw, "FREQ 2437", "GAIN MANUAL %d" % gain, *tuning(lo)): s.b.cmd(c)
  
@@ -210,7 +314,15 @@
      def record(s, name, frames, lo, bw=14, gain=75):
          s.tune(lo, bw, gain); p, t = s.dir / name, time.time()
          with private(p) as f: n = s.b.burst(f, frames)
-@@ -462,7 +472,7 @@
+@@ -456,13 +480,13 @@
+ 
+     def satellites(s, mhz=None):
+         """one look at a satellite frequency, while the one before is decoded. If a cell in that one lacks its SIB1, this look is interrupted and that one is continued: closer(). A look that is cut off is dropped: by Pause, by the end of the program, or because somebody wants to aim"""
+-        q = Look(s.mhz if mhz is None else mhz); s.health("receiving", "%s MHz satellites" % ("%.10g" % q.mhz), **s.vital)
++        q = Look(s.mhz if mhz is None else mhz); short = seconds("SAT_LOOK"); q.carry(s.last, seconds("SAT_BACK")); s.health("receiving", "%s MHz satellites" % ("%.10g" % q.mhz), **s.vital)
+         off = lambda: s.stop.is_set() or s.orders.paused; free = lambda: not s.last or s.last.job.done()
+-        full = lambda: len(q.at) >= .7 * MOST or len(q.at) >= LEAST and q.t >= (LOOK if s.heard() and free() else 2 * LOOK)
++        full = lambda: len(q.at) >= .7 * MOST or len(q.at) >= LEAST and q.t >= (short or (LOOK if s.heard() and free() else 2 * LOOK))
          while not off() and s.b.temp() < s.hot:
              cell = s.missing()
              if cell: s.closer(cell)
@@ -219,7 +331,7 @@
              elif s.last:
                  s.last.job.exception()                                    # a slow computer still decodes: wait for it
                  if not s.missing(): s.report()
-@@ -491,7 +501,7 @@
+@@ -491,7 +515,7 @@
          try: plan = sched_sib1.plan(q.at, dict(D, cells=[cell]), q.ppm, lead_s=1.2 + time.monotonic() - q.end, mhz=q.mhz)
          except ValueError: plan = None
          if not plan: q.aims = len(AIMS); return
@@ -228,3 +340,13 @@
          s.b.burst(q, MOST - n, timing, enough=lambda: q.t >= until and len(q.at) >= n + FEW or s.stop.is_set() or s.orders.paused); s.pulses()
          whole, _, m = sched_sib1.verify_hits(sib1, q.ppm, q.at[n:]); q.hits = [whole + (q.hits or (0, 0))[0], m + (q.hits or (0, 0))[1]]; s.decode(q)
  
+@@ -501,6 +525,9 @@
+         try: D = q.job.result()
+         except ValueError as e: log(e); D = dict(cells=[], span_s=None)
+         C, mode = q.merged(D["cells"]), "blind, then locked 40 ms" if q.hits else "blind"
++        if q.kept:                                                        # what was over before this look began has been reported with the one before
++            new = D["utc0"] + (q.at[q.kept] - q.at[0]) / 160e6 if len(q.at) > q.kept else math.inf; C = [c for c in C if c.get("off") is None or c["off"] > new or (c["pci"], bool(c["sib1_hex"])) not in s.told and (c["pci"], True) not in s.told]
++        s.told = {(c["pci"], bool(c["sib1_hex"])) for c in C}
+         s.k += 1; s.emit(dict(type="sat_dwell", ts_utc=utc(q.t0), dwell=s.k, fc_mhz=q.mhz, mode=mode, locked_hits=q.hits, cells=len(C), span_s=D["span_s"]))
+         for c in C:
+             own = q.ppm

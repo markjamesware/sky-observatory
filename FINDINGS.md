@@ -20,7 +20,8 @@ Phone masts send in short bursts. The satellite decoder cuts out anything that l
 | Bursts | cut out | turned down in proportion to how loud each moment is |
 | A mast on the channel | fills the list | found first, then looked past |
 | Signal needed before a number is tried | 15 | 8 |
-| Decoding | one processor core | two, for the same answer sooner |
+| Decoding | one processor core | two, and two to three times less work, for the same answer sooner |
+| A new look | every 16 seconds | every 8 seconds, each beginning with the 8 seconds before it |
 
 It also looks across the joins between the 8 second windows, and searches a second time at the moments a mast hides.
 
@@ -31,7 +32,40 @@ It also looks across the joins between the 8 second windows, and searches a seco
 - **The project's decoder checks:** all pass with the patch in and its settings off. With the settings on, one is missed: the drift of a made-up satellite that is there for 3 seconds is 20 Hz/s off, where the limit is 10.
 - v1.7.0 records while it decodes. Here a new listen starts about every 16 seconds, where it was every 28.
 
+## Answering before the satellite has gone
+
+A beam was often on this station for only 4 to 15 seconds. A look of 16 seconds and about 9 seconds of decoding came too late to aim at the satellite's number.
+
+**The same decoding with less work.** One processor core of a Pi 5, same recordings:
+
+| Recording | Before | Now |
+|---|---|---|
+| 1 | 13.0 s | 5.7 s |
+| 2 | 14.3 s | 5.1 s |
+| 3 | 24.3 s | 8.4 s |
+
+- The Fourier transform runs over neighbouring values, so the processor's vector unit can do several at once.
+- The 256 possible frame numbers of a cell are tested together with a Walsh-Hadamard transform, not one by one.
+- Sums that are the same for every root, and timings that are only a phase apart, are worked out once.
+
+**Overlapping looks.** A beam across the join of two looks is now whole in one of them. Replayed on 25 recordings that hold 26 satellites, with looks beginning at two different moments:
+
+| | Looks of 16 s, one after the other | A look every 8 s over the last 16 s |
+|---|---|---|
+| Satellites heard | 18 and 23 | 25 |
+| Number read, or still there long enough to aim | 7 and 7 | 8 |
+
+On the air a look of 16 seconds is decoded in 4.2 seconds on two cores, so at worst a satellite is known about 12 seconds after it appears, where it was about 25. There are now twice as many listens per hour, and one satellite can show up in two in a row, so counts of listens cannot be compared with before.
+
+So it should hear more. The gain in numbers read is small in this replay, and it is not yet proven on the air.
+
+Checked: all 25 recordings are heard, also the one that was lost at the shortened length before. 24 quiet recordings give no false finds. With the settings off, the output is identical to the original on four recordings. The project's decoder, receiver and Band 3 checks give the same results as before.
+
+With the overlapping looks switched on, 52 of the project's receiver checks pass and 2 do not. Both take for granted that the first look lasts 16 seconds.
+
 ## What did not work
+
+- **Looks of 5.5 or 8 seconds on their own.** In the first 8 recordings they lost two or three satellites that a 16 second look hears.
 
 - **Gain 15.** It hardly overloads, and the board is nearly deaf.
 - **Judging each moment against its own noise.** It found more artificial satellites (32 of 40 against 27) but lost five of six real ones. Artificial signals alone are a poor test. Replay real recordings before trusting a change.
