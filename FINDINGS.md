@@ -71,7 +71,7 @@ More snapshots take longer to decode, and looks of 16 seconds filled nearly all 
 
 On the old recordings, with 28 snapshots per second, looks of 12 seconds heard 44 of 52 and looks of 16 seconds 47 of 52 (26 satellites, two starting moments). With older firmware use `BACK=8`. Whether the new firmware hears more satellites here is not known yet.
 
-**Watch the power supply.** The Pi restarted by itself while tests ran next to the decoding, on a 3 A supply that was already dipping.
+**Watch the power supply.** On a 3 A supply that was already dipping, the Pi lost power twice: once while tests ran next to the decoding, and once a few minutes later in ordinary listening. It now runs with `JOBS=1 LOOK=10 BACK=2`: one core, a look every 10 seconds, decoded in 5 to 6 seconds.
 
 ## What did not work
 
