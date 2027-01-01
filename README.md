@@ -6,6 +6,12 @@ All the hard work is Keven's. What is here are changes that helped one station n
 
 **This is not an official part of that project.** It is made for one setup and comes with no promise that it works on yours.
 
+## A screen for it
+
+![A full-screen dashboard showing a 3D sky dome, the satellites heard, the satellites overhead and drawings of them](docs/dashboard.jpg)
+
+A dashboard we put on the front of Keven's tracker. **The tracker, the decoding and the 3D sky dome are all Keven Crick's work; we only made this interface around it** (the layout, the panels and the satellite drawings). In this picture the times, the chart and the positions in the sky have been changed on purpose, so it does not show where the antenna is. The satellite drawings are illustrations, not photographs.
+
 ## What is here
 
 | Folder | What it does |
