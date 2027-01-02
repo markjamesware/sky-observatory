@@ -112,3 +112,8 @@ It does not show that pull request 46 is wrong for the station it was made for.
 
 **Seven ideas tried as switches, none helped.** On the 25 real recordings and on 619 further recordings, mostly empty sky (4 cells), none of these found more: finishing all drift trials before giving up on a weak cell, retrying SIB1 from a later window, trying the second-best cell identity, weighting SIB1 soft bits by channel confidence, retrying SIB1 on the beam's active part only, blind SIB1 at CFI 1 and 2, and changing `PIECE_MIN`. No false finds either.
 The 25 recordings may simply be at their limit, so this does not prove the ideas are useless elsewhere.
+
+### The computers used
+
+**Live listening:** Raspberry Pi 5 with a Seeed XIAO ESP32-C6.
+**Replays and tests:** a Windows 11 Pro PC with an AMD Ryzen 9 9950X3D (16 cores, 32 threads), 96 GB RAM and an NVIDIA GeForce RTX 4080. The decoding used the processor only, not the graphics card, with up to 14 recordings side by side.
