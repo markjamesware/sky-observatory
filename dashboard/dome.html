@@ -354,10 +354,9 @@
           window.satBox?.heard(rows[0]);
           document.getElementById('list').replaceChildren(...(rows.length ? rows.slice(0, full() ? rows.length : 3) : [{ name: 'Nothing heard yet' }]).map(h => {
             const row = document.createElement('div'), a = document.createElement('span'), b = document.createElement('span');
-            a.textContent = h.name;
-            if (h.at) { const d = new Date(h.at); const day = d.toLocaleDateString('en-GB', { ...gb, day: '2-digit', month: 'short' }), time = d.toLocaleTimeString('en-GB', { ...gb, hour: '2-digit', minute: '2-digit' }), today = d.toLocaleDateString('en-GB', gb) === new Date().toLocaleDateString('en-GB', gb);
-              // full view: two narrow columns, so today shows the time and older catches the date
-              b.textContent = !full() ? day + ' ' + time : today ? time : day; }
+            a.textContent = full() && h.name.startsWith('STARLINK-') ? 'SL-' + h.name.slice(9) : h.name;
+            if (h.at) { const d = new Date(h.at); const day = d.toLocaleDateString('en-GB', { ...gb, day: full() ? 'numeric' : '2-digit', month: full() ? 'numeric' : 'short' }), time = d.toLocaleTimeString('en-GB', { ...gb, hour: '2-digit', minute: '2-digit' });
+              b.textContent = day + ' ' + time; }
             row.append(a, b);
             return row;
           }));
