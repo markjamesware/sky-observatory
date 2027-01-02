@@ -2,7 +2,7 @@
 
 HERE = "s.mesh.position.copy(s.pos); s.mesh.scale.setScalar(s.size / 2);"
 GLOW = """ if (/^ISS\\b/i.test(s.c.name)) {
-        if (!s.aura) { s.aura = sprite(halo, '#FFB238', 1.6); s.core = sprite(dot, '#FFE6A8', 1.4); craftG.add(s.aura, s.core); }
+        if (!s.aura) { s.aura = sprite(dot, '#FFB238', 1.6); s.core = sprite(dot, '#FFE6A8', 1.4); craftG.add(s.aura, s.core); }
         const beat = .5 + .5 * sin(t / 510), big = max(s.size, 30 * depth * per);
         for (const [k, size, shine] of [['aura', 5 + .6 * beat, .3 + .3 * beat], ['core', 2.2, .75]]) { s[k].visible = true; s[k].position.copy(s.pos); s[k].scale.setScalar(big * size / 2); s[k].material.opacity = shine; }
       }"""
