@@ -105,3 +105,10 @@ Please read this with care. The recordings were made next to a strong mast with 
 It does not show that pull request 46 is wrong for the station it was made for.
 
 **Settings that changed nothing on these recordings:** `SAT_NCAND` 16 or 24, and `SIB_MIN` 6 or 4. `SAT_OLDD=1` was worse (22 cells, 6 SIB1).
+
+### More replays, 2 January
+
+**Our changes apply cleanly to the newest `main` (commit a457518)** and give the same results there as on v1.7.0.
+
+**Seven ideas tried as switches, none helped.** On the 25 real recordings and on 619 further recordings, mostly empty sky (4 cells), none of these found more: finishing all drift trials before giving up on a weak cell, retrying SIB1 from a later window, trying the second-best cell identity, weighting SIB1 soft bits by channel confidence, retrying SIB1 on the beam's active part only, blind SIB1 at CFI 1 and 2, and changing `PIECE_MIN`. No false finds either.
+The 25 recordings may simply be at their limit, so this does not prove the ideas are useless elsewhere.
