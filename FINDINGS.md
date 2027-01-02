@@ -85,3 +85,23 @@ On the old recordings, with 28 snapshots per second, looks of 12 seconds heard 4
 ## Limits
 
 One station, one antenna place, one night. Tuning, gain and decoder changed together, so how much each helped is not known.
+
+## Work in progress, 2 January 2027 (replays on a Windows PC)
+
+We are still working on this and will add results as they come. The point is to help the [original project](https://github.com/Keven-Crick/esp32-space-observatory), so use anything here.
+
+**The decoder builds on Windows** with Zig 0.17.1 as the C compiler (`python -m ziglang cc`, after `pip install ziglang`). It needs one definition:
+`-DCMPLXF(a,b)=__builtin_complex((float)(a),(float)(b))`. Its readings closely match what the same decoder recorded on the Pi 5.
+
+**Pull request 46 (bursts) replayed on our 25 real and 24 quiet recordings:**
+
+| Build | Cells | Recordings with SIB1 read | False finds on quiet |
+|---|---|---|---|
+| v1.7.0 | 14 | 3 | 0 |
+| v1.7.0 + pull request 46 | 3 | 1 | 0 |
+| Our changes (`listening`) | 24 | 7 | 0 |
+
+Please read this with care. The recordings were made next to a strong mast with our own tuning (1803 MHz) and gain (68), which favours our build, and the other two needed a one-line change to accept that tuning.
+It does not show that pull request 46 is wrong for the station it was made for.
+
+**Settings that changed nothing on these recordings:** `SAT_NCAND` 16 or 24, and `SIB_MIN` 6 or 4. `SAT_OLDD=1` was worse (22 cells, 6 SIB1).
